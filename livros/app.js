@@ -112,6 +112,62 @@ function imageExists(url) {
   });
 }
 
+function isbn10From13(i13) {
+  if (!/^978\d{10}$/.test(i13)) return null;
+  const core = i13.slice(3, 12);
+  const sum = [...core].reduce((a, c, i) => a + +c * (10 - i), 0);
+  const chk = (11 - sum % 11) % 11;
+  return core + (chk === 10 ? 'X' : String(chk));
+}
+const amazonCover = i13 => { const i10 = isbn10From13(i13); return i10 ? `https://m.media-amazon.com/images/P/${i10}.01._SCLZZZZZZZ_.jpg` : null; };
+const firstAuthor = a => (a || '').split(/[;,]/)[0].trim();
+
+// Junta capas de várias fontes e devolve só as que carregam de verdade.
+async function findCovers(book) {
+  const isbn = book.isbn;
+  const cand = [book.capa,
+    `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`,
+    amazonCover(isbn)];
+  if (book.titulo) {
+    const q = encodeURIComponent(`${book.titulo} ${firstAuthor(book.autores)}`.trim());
+    const [ol, gb] = await Promise.all([
+      getJson(`https://openlibrary.org/search.json?q=${q}&fields=title,cover_i,isbn&limit=6`),
+      getJson(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=6`)
+    ]);
+    for (const d of ol?.docs || []) {
+      if (d.cover_i) cand.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`);
+      for (const i of (d.isbn || []).filter(x => x.length === 13).slice(0, 3)) cand.push(amazonCover(i));
+    }
+    for (const it of gb?.items || []) {
+      const img = it.volumeInfo?.imageLinks?.thumbnail;
+      if (img) cand.push(img.replace('http://', 'https://').replace('&edge=curl', ''));
+    }
+  }
+  const uniq = [...new Set(cand.filter(Boolean))].slice(0, 16);
+  const ok = await Promise.all(uniq.map(imageExists));
+  return uniq.filter((_, i) => ok[i]);
+}
+
+function showCoverOptions(covers) {
+  const box = $('#cover-options');
+  box.innerHTML = covers.length > 1
+    ? '<p class="muted">Outras capas encontradas (toque para escolher):</p>' +
+      covers.map(u => `<img src="${esc(u)}" data-url="${esc(u)}" alt="">`).join('')
+    : '';
+}
+
+async function searchCovers() {
+  const f = $('#form-book');
+  const book = { isbn: f.elements.isbn.value, titulo: f.elements.titulo.value, autores: f.elements.autores.value, capa: f.elements.capa.value };
+  $('#lookup-status').textContent = 'Procurando capa em várias fontes…';
+  const covers = await findCovers(book);
+  showCoverOptions(covers.length === 1 && covers[0] !== book.capa ? [book.capa, ...covers].filter(Boolean) : covers);
+  if (!book.capa && covers[0]) { f.elements.capa.value = covers[0]; $('#cover-preview').src = covers[0]; }
+  $('#lookup-status').textContent = covers.length
+    ? `${covers.length} capa(s) encontrada(s).` + (covers.length > 1 ? ' Escolha abaixo e salve.' : ' Confira e salve.')
+    : 'Nenhuma fonte tem a capa deste livro. Use "Fotografar capa".';
+}
+
 async function lookup(isbn) {
   const status = $('#lookup-status');
   status.textContent = 'Consultando CBL e Mercado Editorial (via BrasilAPI)…';
@@ -123,11 +179,10 @@ async function lookup(isbn) {
     const [g, o] = await Promise.all([fromGoogle(isbn), fromOpenLibrary(isbn)]);
     merge(g); merge(o);
   }
-  if (book.capa && !(await imageExists(book.capa))) book.capa = '';
-  if (!book.capa) {
-    const ol = `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`;
-    if (await imageExists(ol)) book.capa = ol;
-  }
+  status.textContent = 'Procurando capa…';
+  const covers = await findCovers(book);
+  book.capa = covers[0] || '';
+  book._covers = covers;
   status.textContent = book.titulo
     ? `Encontrado (${book.fonte}). Confira e salve.`
     : 'Não encontrei este ISBN nas bases públicas. Preencha os dados à mão.';
@@ -139,6 +194,7 @@ function fillForm(book) {
   const f = $('#form-book');
   for (const el of f.elements) if (el.name) el.value = book[el.name] ?? '';
   $('#cover-preview').src = book.capa || PLACEHOLDER;
+  showCoverOptions(book._covers || []);
   f.classList.remove('hidden');
   f.scrollIntoView({ behavior: 'smooth' });
 }
@@ -200,7 +256,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v4 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v5 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   $('#btn-scan').textContent = '⏹️ Parar';
   scanStatus('Abrindo a câmera…');
@@ -344,23 +400,36 @@ function resizeImage(file, max = 800) {
     img.onerror = rej; img.src = URL.createObjectURL(file);
   });
 }
-async function uploadCover(file) {
-  const f = $('#form-book'); const isbn = f.elements.isbn.value;
-  const dataUrl = await resizeImage(file);
-  $('#cover-preview').src = dataUrl;
-  toast('Enviando capa para o seu Google Drive…');
-  try {
-    const { url } = await api('uploadCover', { isbn, dataUrl });
-    f.elements.capa.value = url; toast('Capa salva ✔️');
-  } catch (e) { toast('⚠️ ' + e.message); }
+let coverUpload = null;
+function uploadCover(file) {
+  coverUpload = (async () => {
+    const f = $('#form-book'); const isbn = f.elements.isbn.value;
+    const status = $('#lookup-status');
+    try {
+      const dataUrl = await resizeImage(file);
+      $('#cover-preview').src = dataUrl;
+      status.textContent = 'Enviando a foto da capa para o seu Google Drive…';
+      const { url } = await api('uploadCover', { isbn, dataUrl });
+      f.elements.capa.value = url;
+      // Livro já cadastrado: grava a capa na planilha na hora.
+      const existing = state.livros.find(b => b.isbn === isbn);
+      if (existing) {
+        const saved = await api('saveBook', { book: { ...existing, capa: url } });
+        Object.assign(existing, saved); persist(); render();
+        status.textContent = 'Foto da capa salva na planilha ✔️';
+      } else status.textContent = 'Foto da capa enviada ✔️ Agora toque em "Salvar na planilha".';
+    } catch (e) { status.textContent = '⚠️ Não consegui salvar a foto: ' + e.message; }
+    finally { coverUpload = null; }
+  })();
 }
 
 /* ---------- Salvar / excluir ---------- */
 async function saveBook(ev) {
   ev.preventDefault();
   const f = ev.target; const book = {};
-  for (const el of f.elements) if (el.name) book[el.name] = el.value.trim();
   const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+  if (coverUpload) { $('#lookup-status').textContent = 'Aguardando o envio da foto…'; await coverUpload; }
+  for (const el of f.elements) if (el.name) book[el.name] = el.value.trim();
   try {
     const saved = await api('saveBook', { book });
     const i = state.livros.findIndex(b => b.isbn === saved.isbn);
@@ -459,7 +528,13 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
 $('#btn-scan').onclick = startScan;
 $('#btn-switch').onclick = switchCamera;
 $('#file-barcode').onchange = e => e.target.files[0] && scanFile(e.target.files[0]);
-$('#file-cover').onchange = e => e.target.files[0] && uploadCover(e.target.files[0]);
+$('#file-cover').onchange = e => { if (e.target.files[0]) uploadCover(e.target.files[0]); e.target.value = ''; };
+$('#btn-find-cover').onclick = searchCovers;
+$('#cover-options').onclick = e => {
+  const u = e.target.dataset?.url; if (!u) return;
+  $('#form-book').elements.capa.value = u; $('#cover-preview').src = u;
+  [...$('#cover-options').querySelectorAll('img')].forEach(i => i.classList.toggle('sel', i === e.target));
+};
 $('#form-isbn').onsubmit = e => { e.preventDefault(); handleIsbn($('#isbn-input').value); };
 $('#form-book').onsubmit = saveBook;
 $('#btn-cancel').onclick = resetAdd;
