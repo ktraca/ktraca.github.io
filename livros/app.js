@@ -146,7 +146,7 @@ function fillForm(book) {
 async function handleIsbn(raw) {
   const isbn = normalizeIsbn(raw);
   if (!isbn) { toast('ISBN inválido: ' + raw); return; }
-  stopScan();
+  await stopScan();
   $('#isbn-input').value = isbn;
   const existing = state.livros.find(b => b.isbn === isbn);
   if (existing) {
@@ -158,32 +158,117 @@ async function handleIsbn(raw) {
 }
 
 /* ---------- Leitura do código de barras ---------- */
-let scanner = null;
-function scannerFormats() {
-  const F = Html5QrcodeSupportedFormats;
-  return [F.EAN_13, F.EAN_8, F.UPC_A, F.CODE_128];
-}
-async function startScan() {
-  if (scanner) return stopScan();
-  scanner = new Html5Qrcode('reader', { formatsToSupport: scannerFormats(), useBarCodeDetectorIfSupported: true, verbose: false });
-  $('#btn-scan').textContent = '⏹️ Parar';
+// Caminho principal: câmera própria + BarcodeDetector nativo (Chrome/Android).
+// Reserva: biblioteca html5-qrcode (iPhone e navegadores sem BarcodeDetector).
+const NATIVE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'code_128'];
+let scanner = null;      // html5-qrcode (reserva)
+let camStream = null;    // câmera própria
+let camTimer = null;
+let detector = null;
+
+async function getDetector() {
+  if (detector !== null) return detector;
+  detector = false;
   try {
-    await scanner.start({ facingMode: 'environment' },
-      { fps: 10, qrbox: (w, h) => ({ width: Math.min(w * 0.9, 360), height: Math.min(h * 0.4, 160) }) },
-      text => { if (normalizeIsbn(text)) { navigator.vibrate?.(80); handleIsbn(text); } });
-  } catch (e) { toast('Não consegui abrir a câmera: ' + e); stopScan(); }
+    if ('BarcodeDetector' in window) {
+      const ok = await BarcodeDetector.getSupportedFormats();
+      if (ok.includes('ean_13')) detector = new BarcodeDetector({ formats: NATIVE_FORMATS.filter(f => ok.includes(f)) });
+    }
+  } catch { detector = false; }
+  return detector;
 }
+function libConfig() {
+  const F = Html5QrcodeSupportedFormats;
+  return { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.CODE_128], verbose: false,
+           experimentalFeatures: { useBarCodeDetectorIfSupported: true } };
+}
+const scanning = () => !!(camStream || scanner);
+function scanStatus(msg) { $('#lookup-status').textContent = msg; }
+function onCode(text) {
+  if (!normalizeIsbn(text)) return false;
+  navigator.vibrate?.(80); handleIsbn(text); return true;
+}
+function cameraError(e) {
+  const n = e?.name || '';
+  if (n === 'NotAllowedError' || n === 'SecurityError')
+    return 'O navegador bloqueou a câmera. Feche balões/janelas flutuantes de outros apps, permita a câmera para este site e tente de novo. Se estiver dentro de outro app, abra o link direto no Chrome.';
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Nenhuma câmera encontrada.';
+  if (n === 'NotReadableError') return 'A câmera está em uso por outro app. Feche-o e tente de novo.';
+  return 'Não consegui abrir a câmera (' + (e?.message || e) + '). Use "Foto do código" ou digite o ISBN.';
+}
+
+async function startScan() {
+  if (scanning()) return stopScan();
+  if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
+  $('#btn-scan').textContent = '⏹️ Parar';
+  scanStatus('Abrindo a câmera…');
+  const det = await getDetector();
+  try {
+    if (det) await startNative(det); else await startLib();
+    scanStatus('Aponte para o código de barras do livro (atrás, perto do preço).');
+  } catch (e) {
+    await stopScan();
+    scanStatus('⚠️ ' + cameraError(e));
+  }
+}
+
+async function startNative(det) {
+  const video = $('#cam');
+  camStream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+  });
+  video.srcObject = camStream;
+  $('#cam-box').classList.remove('hidden');
+  await video.play();
+  let busy = false;
+  camTimer = setInterval(async () => {
+    if (busy || video.readyState < 2) return;
+    busy = true;
+    try {
+      const codes = await det.detect(video);
+      for (const c of codes) if (onCode(c.rawValue)) break;
+    } catch { } finally { busy = false; }
+  }, 250);
+}
+
+async function startLib() {
+  if (typeof Html5Qrcode === 'undefined') throw new Error('leitor não carregou; verifique a internet');
+  scanner = new Html5Qrcode('reader', libConfig());
+  await scanner.start({ facingMode: 'environment' },
+    { fps: 10, qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.9, 360)), height: Math.floor(Math.min(h * 0.5, 180)) }) },
+    text => onCode(text));
+}
+
 async function stopScan() {
-  if (!scanner) return;
-  try { if (scanner.isScanning) await scanner.stop(); scanner.clear(); } catch { }
-  scanner = null; $('#btn-scan').textContent = '📷 Escanear código';
+  clearInterval(camTimer); camTimer = null;
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  const v = $('#cam'); v.srcObject = null; $('#cam-box').classList.add('hidden');
+  if (scanner) {
+    try { if (scanner.isScanning) await scanner.stop(); scanner.clear(); } catch { }
+    scanner = null;
+  }
+  $('#btn-scan').textContent = '📷 Escanear código';
 }
+
 async function scanFile(file) {
   await stopScan();
-  const s = new Html5Qrcode('reader', { formatsToSupport: scannerFormats(), useBarCodeDetectorIfSupported: true, verbose: false });
-  try { handleIsbn(await s.scanFile(file, false)); }
-  catch { toast('Não achei um código de barras na foto. Tente aproximar ou digite o ISBN.'); }
-  finally { try { s.clear(); } catch { } }
+  scanStatus('Lendo a foto…');
+  const det = await getDetector();
+  try {
+    if (det) {
+      const bmp = await createImageBitmap(file);
+      const codes = await det.detect(bmp);
+      if (codes.some(c => onCode(c.rawValue))) return;
+    }
+    if (typeof Html5Qrcode !== 'undefined') {
+      const s = new Html5Qrcode('reader', libConfig());
+      try { if (onCode(await s.scanFile(file, false))) return; } finally { try { s.clear(); } catch { } }
+    }
+    throw new Error();
+  } catch {
+    scanStatus('Não achei um código de barras na foto. Tente de mais perto, com boa luz, ou digite o ISBN.');
+  }
 }
 
 /* ---------- Foto da capa ---------- */

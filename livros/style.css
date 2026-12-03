@@ -37,6 +37,10 @@ button, .button { font: inherit; padding: 10px 14px; border-radius: 10px; border
 .icon { background: none; border: none; font-size: 1.4rem; }
 #reader { width: 100%; border-radius: 10px; overflow: hidden; }
 #reader:empty { display: none; }
+#cam-box { position: relative; width: 100%; border-radius: 10px; overflow: hidden; background: #000; }
+#cam { display: block; width: 100%; height: auto; min-height: 220px; max-height: 60vh; object-fit: cover; }
+.cam-guide { position: absolute; left: 8%; right: 8%; top: 35%; height: 30%; border: 3px solid rgba(255,255,255,.85);
+  border-radius: 10px; box-shadow: 0 0 0 999px rgba(0,0,0,.25); pointer-events: none; }
 .book-head { display: flex; gap: 12px; }
 .cover-box { width: 110px; display: flex; flex-direction: column; gap: 6px; }
 .cover-box img, .books img, #dlg-book img.cover { width: 100%; aspect-ratio: 2/3; object-fit: cover;
