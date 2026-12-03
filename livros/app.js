@@ -199,6 +199,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
+  $('#ver').textContent = 'v3 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   $('#btn-scan').textContent = '⏹️ Parar';
   scanStatus('Abrindo a câmera…');
