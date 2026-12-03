@@ -168,9 +168,19 @@ async function searchCovers() {
     : 'Nenhuma fonte tem a capa deste livro. Use "Fotografar capa".';
 }
 
+let serverDiag = '';
 async function fromServer(isbn) {
-  if (!cfg().url) return [];
-  try { return (await api('lookup', { isbn })).fontes || []; } catch { return []; }
+  if (!cfg().url) { serverDiag = 'script não configurado (⚙️)'; return []; }
+  try {
+    const f = (await api('lookup', { isbn })).fontes || [];
+    serverDiag = f.length ? 'ok: ' + f.map(x => x.fonte).join(', ') : 'nenhuma livraria tem este ISBN';
+    return f;
+  } catch (e) {
+    serverDiag = /desconhecida/i.test(e.message)
+      ? 'o script da planilha ainda é a versão antiga, atualize e implante uma Nova versão'
+      : 'erro: ' + e.message;
+    return [];
+  }
 }
 async function fromOpenLibrarySearch(isbn) {
   const d = await getJson(`https://openlibrary.org/search.json?isbn=${isbn}&fields=title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,subject,cover_i&limit=1`);
@@ -203,9 +213,12 @@ async function lookup(isbn) {
   const covers = await findCovers(book, sources.map(s => s.capa));
   book.capa = covers[0] || '';
   book._covers = covers;
+  const diag = `Livrarias (script): ${serverDiag}. BrasilAPI: ${brasil ? 'ok' : 'sem dados'}. ` +
+    `Open Library: ${ol || ols ? 'ok' : 'sem dados'}. Google Books: ${gb ? 'ok' : 'sem dados'}.`;
   status.textContent = book.titulo
     ? `Encontrado (${book.fonte}). Confira e salve.`
-    : 'Não encontrei este ISBN nas bases públicas. Preencha os dados à mão.';
+    : 'Não encontrei este ISBN. Preencha os dados à mão. ' + diag;
+  console.log('[livros]', diag);
   return book;
 }
 
@@ -276,7 +289,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v6 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v7 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   $('#btn-scan').textContent = '⏹️ Parar';
   scanStatus('Abrindo a câmera…');
