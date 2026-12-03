@@ -7,6 +7,13 @@
 
 const TOKEN = 'TROQUE-POR-UMA-SENHA-LONGA';
 const PASTA_CAPAS = 'Capas do catálogo de livros';
+// Opcional: chave da API do Google Books (https://console.cloud.google.com > Credenciais).
+const GOOGLE_BOOKS_KEY = '';
+// Livrarias brasileiras com catálogo público (plataforma VTEX), consultadas por ISBN.
+const LIVRARIAS = [
+  { nome: 'Livrarias Curitiba', url: 'https://www.livrariascuritiba.com.br' },
+  { nome: 'Martins Fontes', url: 'https://www.martinsfontespaulista.com.br' }
+];
 
 const ABA_LIVROS = 'Livros';
 const ABA_EMPRESTIMOS = 'Empréstimos';
@@ -28,6 +35,7 @@ function doPost(e) {
 function handle_(req) {
   try {
     if (req.token !== TOKEN) throw new Error('Chave inválida');
+    if (req.action === 'lookup') return json_({ ok: true, data: lookup_(String(req.isbn || '')) });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
@@ -126,6 +134,82 @@ function uploadCover_(isbn, dataUrl) {
   const file = folder.createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   return { url: 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w600' };
+}
+
+/* ---------- Busca de dados do livro (no servidor, sem bloqueio de CORS) ---------- */
+function lookup_(isbn) {
+  if (!/^\d{13}$/.test(isbn)) throw new Error('ISBN inválido');
+  const reqs = LIVRARIAS.map(l => ({
+    url: l.url + '/api/catalog_system/pub/products/search?fq=alternateIds_Ean:' + isbn,
+    muteHttpExceptions: true, headers: { Accept: 'application/json' }
+  }));
+  reqs.push({ url: 'https://brasilapi.com.br/api/isbn/v1/' + isbn, muteHttpExceptions: true });
+  reqs.push({ url: 'https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn +
+    (GOOGLE_BOOKS_KEY ? '&key=' + GOOGLE_BOOKS_KEY : ''), muteHttpExceptions: true });
+  let res = [];
+  try { res = UrlFetchApp.fetchAll(reqs); } catch (e) { return { fontes: [] }; }
+  const out = [];
+  LIVRARIAS.forEach((l, i) => { const r = parseVtex_(res[i], isbn); if (r) { r.fonte = l.nome; out.push(r); } });
+  const b = safeJson_(res[LIVRARIAS.length]);
+  if (b && b.title) out.push({ fonte: 'BrasilAPI/' + (b.provider || ''), titulo: b.title, subtitulo: b.subtitle,
+    autores: (b.authors || []).join('; '), editora: b.publisher, ano: b.year, paginas: b.page_count,
+    assuntos: (b.subjects || []).join('; '), sinopse: b.synopsis, capa: b.cover_url });
+  const g = safeJson_(res[LIVRARIAS.length + 1]);
+  const v = g && g.items && g.items[0] && g.items[0].volumeInfo;
+  if (v) out.push({ fonte: 'Google Books', titulo: v.title, subtitulo: v.subtitle, autores: (v.authors || []).join('; '),
+    editora: v.publisher, ano: (v.publishedDate || '').slice(0, 4), paginas: v.pageCount,
+    assuntos: (v.categories || []).join('; '), sinopse: v.description,
+    capa: v.imageLinks && (v.imageLinks.thumbnail || '').replace('http://', 'https://') });
+  return { fontes: out };
+}
+
+function safeJson_(r) {
+  try { return r && r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : null; } catch (e) { return null; }
+}
+
+function parseVtex_(r, isbn) {
+  const arr = safeJson_(r);
+  const p = Array.isArray(arr) && arr[0];
+  if (!p) return null;
+  const spec = name => {
+    const key = Object.keys(p).find(k => k.toLowerCase() === name.toLowerCase());
+    const val = key && p[key];
+    return Array.isArray(val) ? val.join('; ') : (typeof val === 'string' ? val : '');
+  };
+  const first = (...names) => { for (const n of names) { const v = spec(n); if (v) return v; } return ''; };
+  const img = p.items && p.items[0] && p.items[0].images && p.items[0].images[0];
+  const anoTxt = first('Ano da Edição', 'Ano de Edição', 'Ano', 'Ano de Publicação', 'Número da edição', 'Edição');
+  const ano = (anoTxt.match(/(19|20)\d{2}/) || [''])[0];
+  return {
+    titulo: nice_(first('Titulo', 'Título') || p.productName),
+    subtitulo: nice_(first('Subtítulo', 'Subtitulo')),
+    autores: autor_(first('Autor', 'Autores', 'Autor(es)')),
+    editora: nice_(first('Editora', 'Selo') || p.brand),
+    ano: ano,
+    paginas: (first('Número de Páginas', 'Páginas', 'Numero de Paginas').match(/\d+/) || [''])[0],
+    assuntos: (p.categories || []).map(c => c.split('/').filter(Boolean).pop()).filter(Boolean).slice(0, 4).join('; '),
+    sinopse: limpa_(first('Sinopse') || p.description || p.metaTagDescription),
+    capa: img ? img.imageUrl.replace('http://', 'https://') : ''
+  };
+}
+
+// "ADMIRÁVEL MUNDO NOVO" -> "Admirável Mundo Novo" (só quando está tudo em maiúsculas)
+function nice_(s) {
+  s = String(s || '').trim();
+  if (!s || s !== s.toUpperCase()) return s;
+  const minus = ['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 'as', 'os', 'em', 'no', 'na', 'para', 'por', 'com'];
+  return s.toLowerCase().split(' ').map((w, i) => (i > 0 && minus.indexOf(w) >= 0) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
+// "HUXLEY, ALDOUS LEONARD" -> "Aldous Leonard Huxley"
+function autor_(s) {
+  return String(s || '').split(/;|\//).map(a => {
+    a = nice_(a.trim());
+    const m = a.match(/^([^,]+),\s*(.+)$/);
+    return m ? m[2] + ' ' + m[1] : a;
+  }).filter(Boolean).join('; ');
+}
+function limpa_(s) {
+  return String(s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 3000);
 }
 
 function json_(obj) {

@@ -123,9 +123,9 @@ const amazonCover = i13 => { const i10 = isbn10From13(i13); return i10 ? `https:
 const firstAuthor = a => (a || '').split(/[;,]/)[0].trim();
 
 // Junta capas de várias fontes e devolve só as que carregam de verdade.
-async function findCovers(book) {
+async function findCovers(book, extra = []) {
   const isbn = book.isbn;
-  const cand = [book.capa,
+  const cand = [book.capa, ...extra,
     `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`,
     amazonCover(isbn)];
   if (book.titulo) {
@@ -168,19 +168,39 @@ async function searchCovers() {
     : 'Nenhuma fonte tem a capa deste livro. Use "Fotografar capa".';
 }
 
+async function fromServer(isbn) {
+  if (!cfg().url) return [];
+  try { return (await api('lookup', { isbn })).fontes || []; } catch { return []; }
+}
+async function fromOpenLibrarySearch(isbn) {
+  const d = await getJson(`https://openlibrary.org/search.json?isbn=${isbn}&fields=title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,subject,cover_i&limit=1`);
+  const v = d?.docs?.[0]; if (!v) return null;
+  return { titulo: v.title, subtitulo: v.subtitle, autores: (v.author_name || []).join('; '),
+    editora: (v.publisher || [])[0], ano: v.first_publish_year, paginas: v.number_of_pages_median,
+    assuntos: (v.subject || []).slice(0, 5).join('; '),
+    capa: v.cover_i ? `https://covers.openlibrary.org/b/id/${v.cover_i}-L.jpg` : '', fonte: 'Open Library' };
+}
+
 async function lookup(isbn) {
   const status = $('#lookup-status');
-  status.textContent = 'Consultando CBL e Mercado Editorial (via BrasilAPI)…';
+  status.textContent = 'Consultando CBL, livrarias brasileiras, Google Books e Open Library…';
+  const [server, brasil, ol, ols, gb] = await Promise.all([
+    fromServer(isbn), fromBrasilApi(isbn), fromOpenLibrary(isbn), fromOpenLibrarySearch(isbn), fromGoogle(isbn)]);
+  // Ordem de preferência: fontes brasileiras primeiro.
+  const sources = [brasil, ...server, gb, ol, ols].filter(x => x && x.titulo);
   const book = { isbn };
-  const merge = src => { if (src) for (const [k, v] of Object.entries(src)) if (v && !book[k]) book[k] = v; };
-  merge(await fromBrasilApi(isbn));
-  if (!book.titulo || !book.capa || !book.sinopse) {
-    status.textContent = 'Completando com Google Books e Open Library…';
-    const [g, o] = await Promise.all([fromGoogle(isbn), fromOpenLibrary(isbn)]);
-    merge(g); merge(o);
+  const used = [];
+  for (const src of sources) {
+    let usedThis = false;
+    for (const [k, v] of Object.entries(src)) {
+      if (k === 'fonte' || k === 'capa' || v == null || v === '') continue;
+      if (!book[k]) { book[k] = String(v); usedThis = true; }
+    }
+    if (usedThis && src.fonte && !used.includes(src.fonte)) used.push(src.fonte);
   }
+  book.fonte = used.join(' + ');
   status.textContent = 'Procurando capa…';
-  const covers = await findCovers(book);
+  const covers = await findCovers(book, sources.map(s => s.capa));
   book.capa = covers[0] || '';
   book._covers = covers;
   status.textContent = book.titulo
@@ -256,7 +276,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v5 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v6 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   $('#btn-scan').textContent = '⏹️ Parar';
   scanStatus('Abrindo a câmera…');
