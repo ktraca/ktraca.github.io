@@ -193,36 +193,94 @@ function cameraError(e) {
   if (n === 'NotAllowedError' || n === 'SecurityError')
     return 'O navegador bloqueou a câmera. Feche balões/janelas flutuantes de outros apps, permita a câmera para este site e tente de novo. Se estiver dentro de outro app, abra o link direto no Chrome.';
   if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Nenhuma câmera encontrada.';
+  if (n === 'NoFrames') return 'A câmera abriu mas não mandou imagem. Feche outros apps que usam a câmera, recarregue a página ou use "Foto do código".';
   if (n === 'NotReadableError') return 'A câmera está em uso por outro app. Feche-o e tente de novo.';
   return 'Não consegui abrir a câmera (' + (e?.message || e) + '). Use "Foto do código" ou digite o ISBN.';
 }
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v3 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v4 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   $('#btn-scan').textContent = '⏹️ Parar';
   scanStatus('Abrindo a câmera…');
   const det = await getDetector();
   try {
     if (det) await startNative(det); else await startLib();
-    scanStatus('Aponte para o código de barras do livro (atrás, perto do preço).');
+    scanStatus('Aponte para o código de barras do livro.' + (camStream ? ' (' + camLabel() + ')' : ''));
   } catch (e) {
     await stopScan();
     scanStatus('⚠️ ' + cameraError(e));
   }
 }
 
-async function startNative(det) {
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let camList = [];      // câmeras disponíveis (deviceId, label)
+let camIndex = 0;
+
+async function openCamera(constraints) {
   const video = $('#cam');
-  camStream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
-  });
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: constraints });
   video.srcObject = camStream;
   $('#cam-box').classList.remove('hidden');
-  await video.play();
+  video.play().catch(() => { });
+  // Espera chegar imagem de verdade (até 4 s).
+  for (let i = 0; i < 20; i++) { if (video.videoWidth > 0 && video.readyState >= 2) return true; await wait(200); }
+  return false;
+}
+function camLabel() {
+  const t = camStream?.getVideoTracks()[0]; const v = $('#cam');
+  return `${t?.label || 'câmera'} ${v.videoWidth}x${v.videoHeight}`;
+}
+async function listBackCameras() {
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const back = all.filter(d => /back|rear|traseira|environment|facing back/i.test(d.label));
+  const front = all.filter(d => !back.includes(d));
+  return [...back, ...front];
+}
+
+async function startNative(det) {
+  const saved = localStorage.getItem('livros.cam');
+  let ok = false;
+  if (saved) { try { ok = await openCamera({ deviceId: { exact: saved } }); } catch { } }
+  if (!ok) ok = await openCamera({ facingMode: { ideal: 'environment' } });
+  camList = await listBackCameras();
+  if (!ok) {
+    // Alguns celulares escolhem uma câmera que não manda imagem: testa as outras.
+    for (let i = 0; i < camList.length && !ok; i++) {
+      scanStatus(`Testando câmera ${i + 1} de ${camList.length}…`);
+      try { ok = await openCamera({ deviceId: { exact: camList[i].deviceId } }); camIndex = i; } catch { }
+    }
+  }
+  if (!ok) throw Object.assign(new Error('nenhuma câmera mandou imagem'), { name: 'NoFrames' });
+  const cur = camStream.getVideoTracks()[0]?.getSettings?.().deviceId;
+  if (cur) { localStorage.setItem('livros.cam', cur); camIndex = Math.max(0, camList.findIndex(d => d.deviceId === cur)); }
+  $('#btn-switch').classList.toggle('hidden', camList.length < 2);
+  startDetecting(det);
+}
+
+async function switchCamera() {
+  if (!camStream || camList.length < 2) return;
+  clearInterval(camTimer);
+  for (let n = 0; n < camList.length; n++) {
+    camIndex = (camIndex + 1) % camList.length;
+    scanStatus(`Trocando para câmera ${camIndex + 1} de ${camList.length}…`);
+    let ok = false;
+    try { ok = await openCamera({ deviceId: { exact: camList[camIndex].deviceId } }); } catch { }
+    if (ok) {
+      localStorage.setItem('livros.cam', camList[camIndex].deviceId);
+      scanStatus(`Câmera ${camIndex + 1} de ${camList.length}: ${camLabel()}. Aponte para o código de barras.`);
+      return startDetecting(await getDetector());
+    }
+  }
+  scanStatus('⚠️ Nenhuma câmera mandou imagem. Use "Foto do código".');
+}
+
+function startDetecting(det) {
+  const video = $('#cam');
   let busy = false;
+  clearInterval(camTimer);
   camTimer = setInterval(async () => {
     if (busy || video.readyState < 2) return;
     busy = true;
@@ -244,7 +302,7 @@ async function startLib() {
 async function stopScan() {
   clearInterval(camTimer); camTimer = null;
   if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
-  const v = $('#cam'); v.srcObject = null; $('#cam-box').classList.add('hidden');
+  const v = $('#cam'); v.srcObject = null; $('#cam-box').classList.add('hidden'); $('#btn-switch').classList.add('hidden');
   if (scanner) {
     try { if (scanner.isScanning) await scanner.stop(); scanner.clear(); } catch { }
     scanner = null;
@@ -399,6 +457,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   if (b.dataset.view !== 'add') stopScan();
 });
 $('#btn-scan').onclick = startScan;
+$('#btn-switch').onclick = switchCamera;
 $('#file-barcode').onchange = e => e.target.files[0] && scanFile(e.target.files[0]);
 $('#file-cover').onchange = e => e.target.files[0] && uploadCover(e.target.files[0]);
 $('#form-isbn').onsubmit = e => { e.preventDefault(); handleIsbn($('#isbn-input').value); };

@@ -8,13 +8,13 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=3" defer></script>
+  <script src="app.js?v=4" defer></script>
 </head>
 <body>
   <header>
-    <h1>📚 Meus Livros <small id="ver" class="muted">v3</small></h1>
+    <h1>📚 Meus Livros <small id="ver" class="muted">v4</small></h1>
     <button id="btn-config" class="icon" aria-label="Configurações">⚙️</button>
   </header>
 
@@ -35,6 +35,7 @@
         <div id="reader"></div>
         <div class="row">
           <button id="btn-scan" class="primary">📷 Escanear código</button>
+          <button id="btn-switch" type="button" class="hidden">🔄 Trocar câmera</button>
           <label class="button">🖼️ Foto do código
             <input id="file-barcode" type="file" accept="image/*" capture="environment" hidden>
           </label>
