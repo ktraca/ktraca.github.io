@@ -147,7 +147,10 @@ function lookup_(isbn) {
   reqs.push({ url: 'https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn +
     (GOOGLE_BOOKS_KEY ? '&key=' + GOOGLE_BOOKS_KEY : ''), muteHttpExceptions: true });
   let res = [];
-  try { res = UrlFetchApp.fetchAll(reqs); } catch (e) { return { fontes: [] }; }
+  try { res = UrlFetchApp.fetchAll(reqs); }
+  catch (e) { return { fontes: [], erro: String(e.message || e) }; }
+  const nomes = LIVRARIAS.map(l => l.nome).concat(['BrasilAPI', 'Google Books']);
+  const diag = res.map((r, i) => nomes[i] + ' ' + r.getResponseCode());
   const out = [];
   LIVRARIAS.forEach((l, i) => { const r = parseVtex_(res[i], isbn); if (r) { r.fonte = l.nome; out.push(r); } });
   const b = safeJson_(res[LIVRARIAS.length]);
@@ -160,7 +163,12 @@ function lookup_(isbn) {
     editora: v.publisher, ano: (v.publishedDate || '').slice(0, 4), paginas: v.pageCount,
     assuntos: (v.categories || []).join('; '), sinopse: v.description,
     capa: v.imageLinks && (v.imageLinks.thumbnail || '').replace('http://', 'https://') });
-  return { fontes: out };
+  return { fontes: out, diag: diag };
+}
+
+// Rode esta função no editor (botão ▶ Executar) para autorizar o acesso a sites externos e ver o resultado.
+function testarBusca() {
+  Logger.log(JSON.stringify(lookup_('9788525056009'), null, 2));
 }
 
 function safeJson_(r) {

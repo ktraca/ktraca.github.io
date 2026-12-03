@@ -172,8 +172,11 @@ let serverDiag = '';
 async function fromServer(isbn) {
   if (!cfg().url) { serverDiag = 'script não configurado (⚙️)'; return []; }
   try {
-    const f = (await api('lookup', { isbn })).fontes || [];
-    serverDiag = f.length ? 'ok: ' + f.map(x => x.fonte).join(', ') : 'nenhuma livraria tem este ISBN';
+    const r = await api('lookup', { isbn });
+    const f = r.fontes || [];
+    serverDiag = r.erro ? 'erro no script: ' + r.erro
+      : f.length ? 'ok: ' + f.map(x => x.fonte).join(', ')
+      : 'nenhuma fonte respondeu com dados' + (r.diag ? ' (' + r.diag.join(', ') + ')' : '');
     return f;
   } catch (e) {
     serverDiag = /desconhecida/i.test(e.message)
