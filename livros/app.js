@@ -1,0 +1,350 @@
+'use strict';
+
+/* ---------- Estado e utilidades ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const state = { livros: [], emprestimos: [], current: null };
+const cfg = () => JSON.parse(localStorage.getItem('livros.cfg') || '{}');
+const today = () => new Date().toISOString().slice(0, 10);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDate = d => d ? d.split('-').reverse().join('/') : '';
+const PLACEHOLDER = 'icon.svg';
+
+function toast(msg, ms = 2500) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* ---------- ISBN ---------- */
+function normalizeIsbn(raw) {
+  const s = String(raw || '').toUpperCase().replace(/[^0-9X]/g, '');
+  if (s.length === 13 && /^\d{13}$/.test(s) && isbn13Ok(s)) return s;
+  if (s.length === 10 && /^\d{9}[\dX]$/.test(s) && isbn10Ok(s)) {
+    const core = '978' + s.slice(0, 9);
+    return core + isbn13Check(core);
+  }
+  return null;
+}
+function isbn13Check(d12) {
+  const sum = [...d12].reduce((a, c, i) => a + +c * (i % 2 ? 3 : 1), 0);
+  return String((10 - sum % 10) % 10);
+}
+const isbn13Ok = s => isbn13Check(s.slice(0, 12)) === s[12];
+function isbn10Ok(s) {
+  const sum = [...s].reduce((a, c, i) => a + (c === 'X' ? 10 : +c) * (10 - i), 0);
+  return sum % 11 === 0;
+}
+
+/* ---------- Backend (Apps Script) ---------- */
+async function api(action, payload = {}) {
+  const { url, token } = cfg();
+  if (!url) { openConfig(); throw new Error('Configure o endereço da planilha'); }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // evita preflight CORS
+    body: JSON.stringify({ token, action, ...payload })
+  });
+  const json = await res.json();
+  if (!json.ok) throw new Error(json.error || 'Erro na planilha');
+  return json.data;
+}
+
+async function loadAll() {
+  const cached = localStorage.getItem('livros.cache');
+  if (cached) Object.assign(state, JSON.parse(cached));
+  render();
+  if (!cfg().url) return;
+  try {
+    const data = await api('list');
+    state.livros = data.livros; state.emprestimos = data.emprestimos;
+    localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
+    render();
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+
+/* ---------- Busca de dados do livro ---------- */
+async function getJson(url) {
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 10000);
+  try { const r = await fetch(url, { signal: ctrl.signal }); return r.ok ? await r.json() : null; }
+  catch { return null; } finally { clearTimeout(t); }
+}
+
+async function fromBrasilApi(isbn) {
+  const d = await getJson(`https://brasilapi.com.br/api/isbn/v1/${isbn}`);
+  if (!d || !d.title) return null;
+  return {
+    titulo: d.title, subtitulo: d.subtitle, autores: (d.authors || []).join('; '),
+    editora: d.publisher, ano: d.year, paginas: d.page_count,
+    assuntos: (d.subjects || []).join('; '), sinopse: d.synopsis, capa: d.cover_url,
+    fonte: 'BrasilAPI/' + (d.provider || '')
+  };
+}
+
+async function fromGoogle(isbn) {
+  const d = await getJson(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`);
+  const v = d?.items?.[0]?.volumeInfo; if (!v) return null;
+  const img = v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail;
+  return {
+    titulo: v.title, subtitulo: v.subtitle, autores: (v.authors || []).join('; '),
+    editora: v.publisher, ano: (v.publishedDate || '').slice(0, 4), paginas: v.pageCount,
+    assuntos: (v.categories || []).join('; '), sinopse: v.description,
+    capa: img ? img.replace('http://', 'https://').replace('&edge=curl', '') : '',
+    fonte: 'Google Books'
+  };
+}
+
+async function fromOpenLibrary(isbn) {
+  const d = await getJson(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`);
+  const v = d?.[`ISBN:${isbn}`]; if (!v) return null;
+  return {
+    titulo: v.title, subtitulo: v.subtitle, autores: (v.authors || []).map(a => a.name).join('; '),
+    editora: (v.publishers || []).map(p => p.name).join('; '),
+    ano: (v.publish_date || '').match(/\d{4}/)?.[0], paginas: v.number_of_pages,
+    assuntos: (v.subjects || []).slice(0, 5).map(s => s.name).join('; '),
+    capa: v.cover?.large || v.cover?.medium || '', fonte: 'Open Library'
+  };
+}
+
+function imageExists(url) {
+  return new Promise(res => {
+    if (!url) return res(false);
+    const i = new Image();
+    i.onload = () => res(i.naturalWidth > 10); i.onerror = () => res(false); i.src = url;
+  });
+}
+
+async function lookup(isbn) {
+  const status = $('#lookup-status');
+  status.textContent = 'Consultando CBL e Mercado Editorial (via BrasilAPI)…';
+  const book = { isbn };
+  const merge = src => { if (src) for (const [k, v] of Object.entries(src)) if (v && !book[k]) book[k] = v; };
+  merge(await fromBrasilApi(isbn));
+  if (!book.titulo || !book.capa || !book.sinopse) {
+    status.textContent = 'Completando com Google Books e Open Library…';
+    const [g, o] = await Promise.all([fromGoogle(isbn), fromOpenLibrary(isbn)]);
+    merge(g); merge(o);
+  }
+  if (book.capa && !(await imageExists(book.capa))) book.capa = '';
+  if (!book.capa) {
+    const ol = `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`;
+    if (await imageExists(ol)) book.capa = ol;
+  }
+  status.textContent = book.titulo
+    ? `Encontrado (${book.fonte}). Confira e salve.`
+    : 'Não encontrei este ISBN nas bases públicas. Preencha os dados à mão.';
+  return book;
+}
+
+/* ---------- Formulário do livro ---------- */
+function fillForm(book) {
+  const f = $('#form-book');
+  for (const el of f.elements) if (el.name) el.value = book[el.name] ?? '';
+  $('#cover-preview').src = book.capa || PLACEHOLDER;
+  f.classList.remove('hidden');
+  f.scrollIntoView({ behavior: 'smooth' });
+}
+
+async function handleIsbn(raw) {
+  const isbn = normalizeIsbn(raw);
+  if (!isbn) { toast('ISBN inválido: ' + raw); return; }
+  stopScan();
+  $('#isbn-input').value = isbn;
+  const existing = state.livros.find(b => b.isbn === isbn);
+  if (existing) {
+    $('#lookup-status').textContent = 'Este livro já está no acervo. Você pode editar os dados.';
+    fillForm(existing); return;
+  }
+  fillForm({ isbn });
+  fillForm(await lookup(isbn));
+}
+
+/* ---------- Leitura do código de barras ---------- */
+let scanner = null;
+function scannerFormats() {
+  const F = Html5QrcodeSupportedFormats;
+  return [F.EAN_13, F.EAN_8, F.UPC_A, F.CODE_128];
+}
+async function startScan() {
+  if (scanner) return stopScan();
+  scanner = new Html5Qrcode('reader', { formatsToSupport: scannerFormats(), useBarCodeDetectorIfSupported: true, verbose: false });
+  $('#btn-scan').textContent = '⏹️ Parar';
+  try {
+    await scanner.start({ facingMode: 'environment' },
+      { fps: 10, qrbox: (w, h) => ({ width: Math.min(w * 0.9, 360), height: Math.min(h * 0.4, 160) }) },
+      text => { if (normalizeIsbn(text)) { navigator.vibrate?.(80); handleIsbn(text); } });
+  } catch (e) { toast('Não consegui abrir a câmera: ' + e); stopScan(); }
+}
+async function stopScan() {
+  if (!scanner) return;
+  try { if (scanner.isScanning) await scanner.stop(); scanner.clear(); } catch { }
+  scanner = null; $('#btn-scan').textContent = '📷 Escanear código';
+}
+async function scanFile(file) {
+  await stopScan();
+  const s = new Html5Qrcode('reader', { formatsToSupport: scannerFormats(), useBarCodeDetectorIfSupported: true, verbose: false });
+  try { handleIsbn(await s.scanFile(file, false)); }
+  catch { toast('Não achei um código de barras na foto. Tente aproximar ou digite o ISBN.'); }
+  finally { try { s.clear(); } catch { } }
+}
+
+/* ---------- Foto da capa ---------- */
+function resizeImage(file, max = 800) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src); res(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = rej; img.src = URL.createObjectURL(file);
+  });
+}
+async function uploadCover(file) {
+  const f = $('#form-book'); const isbn = f.elements.isbn.value;
+  const dataUrl = await resizeImage(file);
+  $('#cover-preview').src = dataUrl;
+  toast('Enviando capa para o seu Google Drive…');
+  try {
+    const { url } = await api('uploadCover', { isbn, dataUrl });
+    f.elements.capa.value = url; toast('Capa salva ✔️');
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+
+/* ---------- Salvar / excluir ---------- */
+async function saveBook(ev) {
+  ev.preventDefault();
+  const f = ev.target; const book = {};
+  for (const el of f.elements) if (el.name) book[el.name] = el.value.trim();
+  const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+  try {
+    const saved = await api('saveBook', { book });
+    const i = state.livros.findIndex(b => b.isbn === saved.isbn);
+    if (i >= 0) state.livros[i] = saved; else state.livros.push(saved);
+    persist(); render(); toast('Livro salvo na planilha ✔️');
+    resetAdd();
+  } catch (e) { toast('⚠️ ' + e.message); } finally { btn.disabled = false; }
+}
+function resetAdd() {
+  $('#form-book').classList.add('hidden'); $('#form-book').reset();
+  $('#isbn-input').value = ''; $('#lookup-status').textContent = '';
+}
+const persist = () => localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
+
+/* ---------- Renderização ---------- */
+const openLoan = isbn => state.emprestimos.find(l => l.isbn === isbn && !l.data_devolucao);
+const isLate = l => l.devolver_ate && !l.data_devolucao && l.devolver_ate < today();
+
+function render() {
+  const q = $('#search').value.trim().toLowerCase();
+  const list = state.livros
+    .filter(b => !q || [b.titulo, b.subtitulo, b.autores, b.editora, b.isbn, b.assuntos, b.localizacao].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => (a.titulo || '').localeCompare(b.titulo || '', 'pt-BR'));
+  $('#list-count').textContent = `${list.length} de ${state.livros.length} livros`;
+  $('#book-list').innerHTML = list.map(b => {
+    const l = openLoan(b.isbn);
+    return `<li data-isbn="${esc(b.isbn)}">
+      <img src="${esc(b.capa || PLACEHOLDER)}" alt="" loading="lazy">
+      <div><div class="t">${esc(b.titulo)}</div><div class="muted">${esc(b.autores)}</div>
+      <div class="muted">${esc(b.editora)} ${esc(b.ano)}</div>
+      ${l ? `<span class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)}</span>` : ''}</div></li>`;
+  }).join('');
+
+  const showAll = $('#show-returned').checked;
+  const loans = state.emprestimos.filter(l => showAll || !l.data_devolucao)
+    .sort((a, b) => (b.data_emprestimo || '').localeCompare(a.data_emprestimo || ''));
+  $('#loan-list').innerHTML = loans.length ? loans.map(l => `<li>
+      <div><b>${esc(l.titulo)}</b></div>
+      <div>👤 ${esc(l.pessoa)} ${l.contato ? '· ' + esc(l.contato) : ''}</div>
+      <div class="muted">Emprestado em ${fmtDate(l.data_emprestimo)}${l.devolver_ate ? ' · devolver até ' + fmtDate(l.devolver_ate) : ''}</div>
+      ${l.data_devolucao ? `<span class="badge">Devolvido em ${fmtDate(l.data_devolucao)}</span>`
+        : `${isLate(l) ? '<span class="badge late">Atrasado</span>' : ''}
+           <div class="row"><button data-return="${esc(l.id)}" class="primary">✔️ Marcar devolução</button></div>`}
+    </li>`).join('') : '<p class="muted">Nenhum empréstimo em aberto.</p>';
+}
+
+function openBook(isbn) {
+  const b = state.livros.find(x => x.isbn === isbn); if (!b) return;
+  state.current = b;
+  const l = openLoan(isbn);
+  const hist = state.emprestimos.filter(x => x.isbn === isbn);
+  $('#dlg-book-body').innerHTML = `<div class="head"><img class="cover" src="${esc(b.capa || PLACEHOLDER)}" alt="">
+    <div><h3>${esc(b.titulo)}</h3><div>${esc(b.subtitulo)}</div><div class="muted">${esc(b.autores)}</div>
+    <div class="muted">${esc(b.editora)} · ${esc(b.ano)} · ${esc(b.paginas)} p.</div>
+    <div class="muted">ISBN ${esc(b.isbn)}${b.localizacao ? ' · 📍 ' + esc(b.localizacao) : ''}</div></div></div>
+    ${b.sinopse ? `<p>${esc(b.sinopse)}</p>` : ''}
+    ${l ? `<p class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)} desde ${fmtDate(l.data_emprestimo)}</p>` : ''}
+    ${hist.length ? `<p class="muted">Histórico: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>` : ''}`;
+  const fl = $('#form-lend'); fl.reset(); fl.elements.data_emprestimo.value = today();
+  fl.classList.toggle('hidden', !!l);
+  $('#dlg-book').showModal();
+}
+
+/* ---------- Empréstimos ---------- */
+async function lend(ev) {
+  ev.preventDefault();
+  const f = ev.target; const b = state.current;
+  const loan = { isbn: b.isbn, titulo: b.titulo };
+  for (const el of f.elements) if (el.name) loan[el.name] = el.value.trim();
+  try {
+    state.emprestimos.push(await api('lend', { loan }));
+    persist(); render(); $('#dlg-book').close(); toast('Empréstimo registrado ✔️');
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+async function returnLoan(id) {
+  try {
+    const r = await api('returnLoan', { id, date: today() });
+    const l = state.emprestimos.find(x => x.id === id); if (l) l.data_devolucao = r.data_devolucao;
+    persist(); render(); toast('Devolução registrada ✔️');
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+
+/* ---------- Configuração ---------- */
+function openConfig() {
+  const f = $('#form-config'); const c = cfg();
+  f.elements.url.value = c.url || ''; f.elements.token.value = c.token || '';
+  $('#dlg-config').showModal();
+}
+
+/* ---------- Eventos ---------- */
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + b.dataset.view));
+  if (b.dataset.view !== 'add') stopScan();
+});
+$('#btn-scan').onclick = startScan;
+$('#file-barcode').onchange = e => e.target.files[0] && scanFile(e.target.files[0]);
+$('#file-cover').onchange = e => e.target.files[0] && uploadCover(e.target.files[0]);
+$('#form-isbn').onsubmit = e => { e.preventDefault(); handleIsbn($('#isbn-input').value); };
+$('#form-book').onsubmit = saveBook;
+$('#btn-cancel').onclick = resetAdd;
+$('#search').oninput = render;
+$('#show-returned').onchange = render;
+$('#book-list').onclick = e => { const li = e.target.closest('li'); if (li) openBook(li.dataset.isbn); };
+$('#loan-list').onclick = e => { const id = e.target.dataset?.return; if (id) returnLoan(id); };
+$('#form-lend').onsubmit = lend;
+$('#btn-close').onclick = () => $('#dlg-book').close();
+$('#btn-edit').onclick = () => {
+  $('#dlg-book').close(); document.querySelector('.tabs [data-view=add]').click();
+  $('#lookup-status').textContent = 'Editando livro do acervo.'; fillForm(state.current);
+};
+$('#btn-delete').onclick = async () => {
+  const b = state.current;
+  if (!confirm(`Excluir "${b.titulo}" do acervo?`)) return;
+  try {
+    await api('deleteBook', { isbn: b.isbn });
+    state.livros = state.livros.filter(x => x.isbn !== b.isbn);
+    persist(); render(); $('#dlg-book').close(); toast('Livro excluído');
+  } catch (e) { toast('⚠️ ' + e.message); }
+};
+$('#btn-config').onclick = openConfig;
+$('#dlg-config').addEventListener('close', () => {
+  if ($('#dlg-config').returnValue !== 'save') return;
+  const f = $('#form-config');
+  localStorage.setItem('livros.cfg', JSON.stringify({ url: f.elements.url.value.trim(), token: f.elements.token.value }));
+  loadAll();
+});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+loadAll();
+if (!cfg().url) setTimeout(openConfig, 300);

@@ -1,0 +1,43 @@
+# Meus Livros: catálogo de livros no celular
+
+App web (PWA) para catalogar livros por código de barras (câmera ou foto) ou ISBN digitado.
+Os dados vão para uma planilha Google, com capas no Google Drive e controle de empréstimos.
+
+**Fontes de dados**, em ordem:
+1. [BrasilAPI ISBN](https://brasilapi.com.br/docs#tag/ISBN), que consulta a CBL, o Mercado Editorial, o Open Library e o Google Books
+2. Google Books (direto), para completar capa e sinopse
+3. Open Library (direto), incluindo as capas de covers.openlibrary.org
+
+Se nenhuma fonte tiver a capa, dá para fotografá-la pelo app. A foto vai para a pasta
+"Capas do catálogo de livros" no seu Drive.
+
+## 1. Preparar a planilha (uma vez só)
+
+1. Crie uma planilha nova em https://sheets.new, chamada por exemplo "Catálogo de livros".
+2. Abra **Extensões > Apps Script**.
+3. Apague o conteúdo e cole o arquivo `apps-script/Code.gs`.
+4. Na linha `const TOKEN = '...'`, troque o valor por uma senha longa só sua.
+5. Clique em **Implantar > Nova implantação**, escolha o tipo **App da Web** e defina:
+   - Executar como: **Eu**
+   - Quem pode acessar: **Qualquer pessoa**
+6. Autorize o acesso quando o Google pedir. Na tela "O Google não verificou este app",
+   clique em Avançado > Acessar. É o seu próprio script.
+7. Copie a **URL do App da Web**, que termina em `/exec`.
+
+As abas **Livros** e **Empréstimos** são criadas sozinhas no primeiro uso.
+
+> Se você alterar o script depois, use **Implantar > Gerenciar implantações > Editar > Nova versão**
+> para manter a mesma URL.
+
+## 2. Usar o app
+
+1. Abra https://ktraca.github.io/livros/ no celular.
+2. Toque em ⚙️ e cole a URL do App da Web e a chave (TOKEN).
+3. Para instalar, use "Adicionar à tela inicial" no menu do navegador.
+
+## Colunas da planilha
+
+**Livros:** isbn, titulo, subtitulo, autores, editora, ano, paginas, assuntos, sinopse, capa,
+fonte, localizacao, notas, cadastrado_em
+
+**Empréstimos:** id, isbn, titulo, pessoa, contato, data_emprestimo, devolver_ate, data_devolucao, notas

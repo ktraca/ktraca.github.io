@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#7a3e1d">
+  <title>Meus Livros</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>📚 Meus Livros</h1>
+    <button id="btn-config" class="icon" aria-label="Configurações">⚙️</button>
+  </header>
+
+  <nav class="tabs">
+    <button data-view="add" class="active">Adicionar</button>
+    <button data-view="list">Acervo</button>
+    <button data-view="loans">Empréstimos</button>
+  </nav>
+
+  <main>
+    <!-- ADICIONAR -->
+    <section id="view-add" class="view active">
+      <div class="card">
+        <div id="reader"></div>
+        <div class="row">
+          <button id="btn-scan" class="primary">📷 Escanear código</button>
+          <label class="button">🖼️ Foto do código
+            <input id="file-barcode" type="file" accept="image/*" capture="environment" hidden>
+          </label>
+        </div>
+        <form id="form-isbn" class="row">
+          <input id="isbn-input" inputmode="numeric" placeholder="Digite o ISBN" autocomplete="off">
+          <button type="submit">Buscar</button>
+        </form>
+        <p id="lookup-status" class="muted"></p>
+      </div>
+
+      <form id="form-book" class="card hidden">
+        <div class="book-head">
+          <div class="cover-box">
+            <img id="cover-preview" alt="Capa">
+            <label class="button small">📸 Fotografar capa
+              <input id="file-cover" type="file" accept="image/*" capture="environment" hidden>
+            </label>
+          </div>
+          <div class="grow">
+            <label>ISBN <input name="isbn" readonly></label>
+            <label>Título <input name="titulo" required></label>
+            <label>Subtítulo <input name="subtitulo"></label>
+          </div>
+        </div>
+        <label>Autores <input name="autores"></label>
+        <div class="row">
+          <label class="grow">Editora <input name="editora"></label>
+          <label class="w5">Ano <input name="ano" inputmode="numeric"></label>
+          <label class="w5">Páginas <input name="paginas" inputmode="numeric"></label>
+        </div>
+        <label>Assuntos <input name="assuntos"></label>
+        <label>Sinopse <textarea name="sinopse" rows="3"></textarea></label>
+        <label>Onde está (estante, caixa…) <input name="localizacao"></label>
+        <label>Notas <textarea name="notas" rows="2"></textarea></label>
+        <input type="hidden" name="capa">
+        <input type="hidden" name="fonte">
+        <input type="hidden" name="cadastrado_em">
+        <div class="row">
+          <button type="button" id="btn-cancel">Cancelar</button>
+          <button type="submit" class="primary grow">💾 Salvar na planilha</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ACERVO -->
+    <section id="view-list" class="view">
+      <input id="search" type="search" placeholder="Buscar por título, autor, ISBN…">
+      <p id="list-count" class="muted"></p>
+      <ul id="book-list" class="books"></ul>
+    </section>
+
+    <!-- EMPRÉSTIMOS -->
+    <section id="view-loans" class="view">
+      <label class="inline"><input type="checkbox" id="show-returned"> Mostrar devolvidos</label>
+      <ul id="loan-list" class="loans"></ul>
+    </section>
+  </main>
+
+  <!-- Detalhe do livro -->
+  <dialog id="dlg-book">
+    <div id="dlg-book-body"></div>
+    <form id="form-lend" class="card">
+      <h3>Emprestar</h3>
+      <label>Para quem <input name="pessoa" required></label>
+      <label>Contato <input name="contato" placeholder="telefone ou e-mail"></label>
+      <div class="row">
+        <label class="grow">Data <input name="data_emprestimo" type="date" required></label>
+        <label class="grow">Devolver até <input name="devolver_ate" type="date"></label>
+      </div>
+      <button type="submit" class="primary">Registrar empréstimo</button>
+    </form>
+    <div class="row">
+      <button id="btn-edit">✏️ Editar</button>
+      <button id="btn-delete" class="danger">🗑️ Excluir</button>
+      <button id="btn-close" class="grow">Fechar</button>
+    </div>
+  </dialog>
+
+  <!-- Configurações -->
+  <dialog id="dlg-config">
+    <form method="dialog" id="form-config">
+      <h3>Configurações</h3>
+      <p class="muted">Cole o endereço do App da Web do Apps Script e a chave que você definiu no script.</p>
+      <label>URL do Apps Script <input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
+      <label>Chave <input name="token" type="password"></label>
+      <div class="row">
+        <button value="cancel">Cancelar</button>
+        <button value="save" class="primary grow">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast"></div>
+</body>
+</html>
