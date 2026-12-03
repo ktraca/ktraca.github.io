@@ -13,7 +13,7 @@ Se nenhuma fonte tiver a capa, dá para fotografá-la pelo app. A foto vai para 
 
 ## 1. Preparar a planilha (uma vez só)
 
-1. Abra a planilha [Catálogo de livros](https://docs.google.com/spreadsheets/d/1UvJ56IeI9F9Dk3bdJd9mkLhNjkRhqZtLfYlfkcRqapQ/edit), que já tem as abas Livros e Empréstimos.
+1. Crie uma planilha nova em https://sheets.new (as abas Livros e Empréstimos são criadas pelo script no primeiro uso).
 2. Abra **Extensões > Apps Script**.
 3. Apague o conteúdo e cole o arquivo `apps-script/Code.gs`.
 4. Na linha `const TOKEN = '...'`, troque o valor por uma senha longa só sua.

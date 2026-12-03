@@ -61,8 +61,8 @@ function sheet_(name, cols) {
     sh = ss.insertSheet(name);
     sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
     sh.setFrozenRows(1);
-    sh.getRange('A:A').setNumberFormat('@');
-    if (name === ABA_EMPRESTIMOS) sh.getRange('B:B').setNumberFormat('@');
+    // Tudo como texto: evita que o ISBN vire número e que as datas mudem de formato.
+    sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@');
   }
   return sh;
 }
