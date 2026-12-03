@@ -13,7 +13,7 @@ Se nenhuma fonte tiver a capa, dá para fotografá-la pelo app. A foto vai para 
 
 ## 1. Preparar a planilha (uma vez só)
 
-1. Crie uma planilha nova em https://sheets.new, chamada por exemplo "Catálogo de livros".
+1. Abra a planilha [Catálogo de livros](https://docs.google.com/spreadsheets/d/1UvJ56IeI9F9Dk3bdJd9mkLhNjkRhqZtLfYlfkcRqapQ/edit), que já tem as abas Livros e Empréstimos.
 2. Abra **Extensões > Apps Script**.
 3. Apague o conteúdo e cole o arquivo `apps-script/Code.gs`.
 4. Na linha `const TOKEN = '...'`, troque o valor por uma senha longa só sua.
@@ -24,7 +24,7 @@ Se nenhuma fonte tiver a capa, dá para fotografá-la pelo app. A foto vai para 
    clique em Avançado > Acessar. É o seu próprio script.
 7. Copie a **URL do App da Web**, que termina em `/exec`.
 
-As abas **Livros** e **Empréstimos** são criadas sozinhas no primeiro uso.
+Se você apagar uma das abas, o script cria de novo no próximo uso.
 
 > Se você alterar o script depois, use **Implantar > Gerenciar implantações > Editar > Nova versão**
 > para manter a mesma URL.
