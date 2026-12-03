@@ -8,13 +8,13 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=7" defer></script>
+  <script src="app.js?v=8" defer></script>
 </head>
 <body>
   <header>
-    <h1>📚 Meus Livros <small id="ver" class="muted">v7</small></h1>
+    <h1>📚 Meus Livros <small id="ver" class="muted">v8</small></h1>
     <button id="btn-config" class="icon" aria-label="Configurações">⚙️</button>
   </header>
 
@@ -71,7 +71,22 @@
         </div>
         <label>Assuntos <input name="assuntos"></label>
         <label>Sinopse <textarea name="sinopse" rows="3"></textarea></label>
-        <label>Onde está (estante, caixa…) <input name="localizacao"></label>
+        <div class="row">
+          <label class="grow">Gênero <input name="genero" list="dl-genero"></label>
+          <label class="grow">Dono <input name="dono" list="dl-dono"></label>
+        </div>
+        <label>Onde está (estante, caixa…) <input name="localizacao" list="dl-local"></label>
+        <fieldset class="readers">
+          <legend>Quem já leu</legend>
+          <div id="readers"></div>
+          <div class="row">
+            <button type="button" id="btn-i-read" class="small">✔️ Eu li</button>
+            <button type="button" id="btn-add-reader" class="small">➕ Adicionar leitor</button>
+          </div>
+        </fieldset>
+        <input type="hidden" name="leituras">
+        <datalist id="dl-genero"></datalist><datalist id="dl-dono"></datalist>
+        <datalist id="dl-local"></datalist><datalist id="dl-leitor"></datalist>
         <label>Notas <textarea name="notas" rows="2"></textarea></label>
         <input type="hidden" name="capa">
         <input type="hidden" name="fonte">
@@ -86,6 +101,34 @@
     <!-- ACERVO -->
     <section id="view-list" class="view">
       <input id="search" type="search" placeholder="Buscar por título, autor, ISBN…">
+      <details class="filters" id="filters">
+        <summary>Filtros e ordem <span id="filter-count" class="badge hidden"></span></summary>
+        <div class="grid2">
+          <label>Autor <select id="f-autor"></select></label>
+          <label>Gênero <select id="f-genero"></select></label>
+          <label>Leitura <select id="f-status">
+            <option value="">Todos</option>
+            <option value="lido">Lidos por mim</option>
+            <option value="naolido">Não lidos por mim</option>
+            <option value="emprestado">Emprestados</option>
+            <option value="disponivel">Na estante (não emprestados)</option>
+          </select></label>
+          <label>Estante <select id="f-local"></select></label>
+          <label>Dono <select id="f-dono"></select></label>
+          <label>Ordenar por <select id="f-sort">
+            <option value="titulo">Título</option>
+            <option value="autores">Autor</option>
+            <option value="ano">Ano</option>
+            <option value="editora">Editora</option>
+            <option value="genero">Gênero</option>
+            <option value="cadastrado_em">Data de cadastro</option>
+          </select></label>
+        </div>
+        <div class="row">
+          <button type="button" id="f-dir" class="small">⬆️ Crescente</button>
+          <button type="button" id="f-clear" class="small">Limpar filtros</button>
+        </div>
+      </details>
       <p id="list-count" class="muted"></p>
       <ul id="book-list" class="books"></ul>
     </section>
@@ -124,6 +167,7 @@
       <p class="muted">Cole o endereço do App da Web do Apps Script e a chave que você definiu no script.</p>
       <label>URL do Apps Script <input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
       <label>Chave <input name="token" type="password"></label>
+      <label>Seu nome (para marcar "lido por mim") <input name="nome" placeholder="Alfredo"></label>
       <div class="row">
         <button value="cancel">Cancelar</button>
         <button value="save" class="primary grow">Salvar</button>
