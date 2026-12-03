@@ -4,7 +4,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const state = { livros: [], emprestimos: [], current: null };
 const cfg = () => JSON.parse(localStorage.getItem('livros.cfg') || '{}');
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); // data local
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = d => d ? d.split('-').reverse().join('/') : '';
 const PLACEHOLDER = 'icon.svg';
