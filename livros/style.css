@@ -176,7 +176,8 @@ dialog { border: none; border-radius: 18px; padding: 18px; width: min(560px, 94v
 dialog::backdrop { background: rgba(30, 22, 10, .45); }
 #dlg-book .head { display: flex; gap: 14px; margin-bottom: 10px; }
 #dlg-book img.cover, #dlg-book .cv { width: 104px; flex: none; }
-#dlg-book .cv { aspect-ratio: 2/3; border-radius: 6px; overflow: hidden; }
+#dlg-book .cv { aspect-ratio: 2/3; border-radius: 6px; overflow: hidden; background: var(--accent-2); align-self: flex-start; }
+#dlg-book .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
 #dlg-book h3 { font-size: 1.3rem; line-height: 1.2; }
 #dlg-book .reading { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
 #dlg-book p { margin: 8px 0; }
