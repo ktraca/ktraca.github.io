@@ -288,7 +288,7 @@ function fillDatalists() {
 /* ---------- Formulário do livro ---------- */
 function fillForm(book) {
   const f = $('#form-book');
-  for (const el of f.elements) if (el.name) el.value = book[el.name] ?? '';
+  for (const el of f.elements) if (el.name) el.value = fixCaps(el.name, String(book[el.name] ?? ''));
   if (!book.dono && !state.livros.some(b => b.isbn === book.isbn)) f.elements.dono.value = DONO_PADRAO;
   if (!book.genero && book.assuntos) f.elements.genero.value = book.assuntos.split(';')[0].trim();
   if (pendingVol && !book.obra && !state.livros.some(b => b.isbn === book.isbn))
@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v29 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v30 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -599,7 +599,7 @@ async function saveBook(ev) {
   if (coverUpload) { $('#lookup-status').textContent = 'Aguardando o envio da foto…'; await coverUpload; }
   f.elements.leituras.value = formatReaders(readersFromForm());
   if (!$('#f-isvol').checked) for (const k of ['obra', 'volume', 'volumes']) f.elements[k].value = '';
-  for (const el of f.elements) if (el.name) book[el.name] = el.value.trim();
+  for (const el of f.elements) if (el.name) book[el.name] = fixCaps(el.name, el.value.trim());
   try {
     const saved = await api('saveBook', { book });
     const i = state.livros.findIndex(b => b.isbn === saved.isbn);
@@ -622,6 +622,28 @@ const isLate = l => l.devolver_ate && !l.data_devolucao && l.devolver_ate < toda
 
 const splitAuthors = a => String(a || '').split(';').map(x => x.trim()).filter(Boolean);
 const filterState = () => JSON.parse(localStorage.getItem('livros.filtros') || '{}');
+/* Texto todo em CAIXA ALTA vira minúsculas com inicial maiúscula. */
+const LOWER_WORDS = new Set(['a', 'o', 'as', 'os', 'e', 'é', 'de', 'da', 'do', 'das', 'dos', 'em', 'na', 'no', 'nas', 'nos', 'um', 'uma', 'por', 'para', 'com', 'sem', 'ao', 'aos', 'à', 'às', 'pela', 'pelo', 'pelas', 'pelos', 'ou', 'que', 'se', 'sob', 'sobre', 'entre', 'the', 'of', 'and', 'in', 'on', 'to', 'for', 'y', 'del', 'la', 'le', 'van', 'von']);
+const ROMAN = /^(?=[IVXLC])M*(C[MD]|D?C{0,3})(X[CL]|L?X{0,3})(I[XV]|V?I{0,3})$/;
+const isAllCaps = s => { const l = s.replace(/[^\p{L}]/gu, ''); return l.length >= 4 && l === l.toUpperCase() && l !== l.toLowerCase(); };
+const capWord = w => w.replace(/^(\P{L}*)(\p{L})/u, (_, p, c) => p + c.toUpperCase());
+function titleCase(s) {
+  let first = true;
+  return s.replace(/[^\s;:—–\-\/]+|[;:—–\-\/]/g, w => {
+    if (/^[;:—–\-\/]$/.test(w)) { first = true; return w; }
+    const out = ROMAN.test(w.replace(/[.,]/g, '')) ? w : (!first && LOWER_WORDS.has(w.toLowerCase().replace(/[.,]/g, ''))) ? w.toLowerCase() : capWord(w.toLowerCase());
+    first = false; return out;
+  });
+}
+const sentenceCase = s => s.toLowerCase().replace(/(^\s*\P{L}*\p{L}|[.!?]\s+\P{L}*\p{L})/gu, m => m.toUpperCase());
+const TITLE_FIELDS = new Set(['titulo', 'subtitulo', 'autores', 'editora', 'obra', 'genero', 'localizacao', 'assuntos', 'dono']);
+const TEXT_FIELDS = new Set(['sinopse', 'notas']);
+function fixCaps(field, v) {
+  if (!v || typeof v !== 'string' || !isAllCaps(v)) return v;
+  return TITLE_FIELDS.has(field) ? titleCase(v) : TEXT_FIELDS.has(field) ? sentenceCase(v) : v;
+}
+const fixBookCaps = b => { for (const k of [...TITLE_FIELDS, ...TEXT_FIELDS]) if (b[k]) b[k] = fixCaps(k, b[k]); return b; };
+
 const SMALL = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'y', 'van', 'von', 'del', 'la', 'le']);
 // "ASSIS, MACHADO DE" -> "Machado de Assis"
 function displayAuthor(a) {
@@ -818,24 +840,30 @@ function render() {
   const q = norm($('#search').value);
   const fa = $('#f-autor').value, fg = $('#f-genero').value, fl = $('#f-local').value,
         fd = $('#f-dono').value, st = $('#f-status').value, sortBy = $('#f-sort').value || 'titulo';
+  const fr = +$('#f-recent').value || 0, since = fr ? new Date(Date.now() - (fr - 1) * 864e5 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
+  const pos = new Map(L.map((b, i) => [b, i]));
   const match = (val, f) => !f || (f === '__vazio' ? !String(val || '').trim() : String(val || '').trim() === f);
   const list = L.filter(b =>
       (!q || norm([b.titulo, b.subtitulo, b.autores, authorsOf(b).join(' '), b.editora, b.isbn, b.assuntos, b.genero, b.localizacao, b.dono, b.leituras, b.obra].join(' ')).includes(q)) &&
       (!fa || (fa === '__vazio' ? !splitAuthors(b.autores).length : splitAuthors(b.autores).includes(fa))) &&
       match(b.genero, fg) && match(b.localizacao, fl) && match(b.dono, fd) &&
+      (!since || String(b.cadastrado_em || '').slice(0, 10) >= since) &&
       (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'quero' && wantByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
               (st === 'emprestado' && openLoan(b.isbn)) || (st === 'disponivel' && !openLoan(b.isbn))))
     .sort((a, b) => {
+      if (since) return String(b.cadastrado_em || '').localeCompare(String(a.cadastrado_em || '')) || pos.get(b) - pos.get(a);   // mais recentes primeiro
       const va = String(a[sortBy] || ''), vb = String(b[sortBy] || '');
       if (!va && vb) return 1; if (va && !vb) return -1;   // vazios no fim
       const c = sortBy === 'ano' ? (+va || 0) - (+vb || 0) : va.localeCompare(vb, 'pt-BR', { sensitivity: 'base' });
       return (c || (a.titulo || '').localeCompare(b.titulo || '', 'pt-BR')) * dir;
     });
-  const nf = [fa, fg, fl, fd, st].filter(Boolean).length;
+  const nf = [fa, fg, fl, fd, st, fr].filter(Boolean).length;
   $('#filter-count').textContent = nf; $('#filter-count').classList.toggle('hidden', !nf);
   const shown = collapseWorks(list);
   $('#list-count').textContent = `${shown.length} de ${collapseWorks(L).length} livros`;
   $('#book-list').innerHTML = shown.map(b => bookCard(b)).join('');
+  listShown = shown;
+  if (selecting) markSelection();
 
   const showAll = $('#show-returned').checked;
   const loans = state.emprestimos.filter(l => myLoan(l) && (showAll || !l.data_devolucao))
@@ -1303,7 +1331,63 @@ $('#home-pager').addEventListener('click', e => {
   saveFilters(); go('#catalogo');
 });
 window.addEventListener('resize', () => syncPager(false));
-const openCard = e => { const c = e.target.closest('.bk'); if (c) openBook(c.dataset.isbn); };
+const openCard = e => {
+  const c = e.target.closest('.bk'); if (!c) return;
+  if (selecting && c.closest('#book-list')) { toggleSel(c.dataset.isbn); return; }
+  openBook(c.dataset.isbn);
+};
+
+/* ---------- Seleção e edição em lote ---------- */
+let selecting = false, listShown = [];
+const selected = new Set();
+// Um card de obra em volumes representa todos os volumes.
+const booksOf = isbn => { const b = state.livros.find(x => x.isbn === isbn); return !b ? [] : isVol(b) ? workVolumes(b) : [b]; };
+function markSelection() {
+  document.querySelectorAll('#book-list .bk').forEach(c => c.classList.toggle('sel', selected.has(c.dataset.isbn)));
+  const n = [...selected].reduce((t, i) => t + booksOf(i).length, 0);
+  $('#sel-count').textContent = n === 1 ? '1 livro selecionado' : `${n} livros selecionados`;
+  $('#sel-edit').disabled = !n;
+}
+function setSelecting(on) {
+  selecting = on; selected.clear();
+  $('#book-list').classList.toggle('selecting', on);
+  $('#sel-bar').classList.toggle('hidden', !on);
+  $('#btn-select').textContent = on ? 'Cancelar' : 'Selecionar';
+  markSelection();
+}
+function toggleSel(isbn) { selected.has(isbn) ? selected.delete(isbn) : selected.add(isbn); markSelection(); }
+$('#btn-select').onclick = () => setSelecting(!selecting);
+$('#sel-all').onclick = () => {
+  const all = listShown.every(b => selected.has(b.isbn));
+  listShown.forEach(b => all ? selected.delete(b.isbn) : selected.add(b.isbn)); markSelection();
+};
+$('#sel-edit').onclick = () => {
+  const books = [...selected].flatMap(booksOf);
+  if (!books.length) return;
+  $('#form-batch').reset(); fillDatalists();
+  const locs = [...new Set(books.map(b => b.localizacao || '(sem local)'))];
+  $('#batch-info').textContent = `${books.length} ${books.length === 1 ? 'livro' : 'livros'}` + (locs.length <= 3 ? ` · hoje em: ${locs.join(', ')}` : '');
+  $('#dlg-batch').showModal();
+};
+$('#dlg-batch').addEventListener('close', async () => {
+  if ($('#dlg-batch').returnValue !== 'save') return;
+  const f = $('#form-batch'), changes = {};
+  for (const el of f.elements) if (el.name && el.value.trim()) changes[el.name] = fixCaps(el.name, el.value.trim());
+  if (!Object.keys(changes).length) { toast('Nada para alterar'); return; }
+  const books = [...selected].flatMap(booksOf).filter(b => Object.entries(changes).some(([k, v]) => (b[k] || '') !== v));
+  let ok = 0, fail = 0;
+  for (const b of books) {
+    toast(`Salvando ${ok + fail + 1} de ${books.length}…`, 60000);
+    try {
+      const saved = await api('saveBook', { book: { ...b, ...changes } });
+      const i = state.livros.findIndex(x => x.isbn === saved.isbn);
+      if (i >= 0) state.livros[i] = { ...state.livros[i], ...saved };
+      ok++;
+    } catch (e) { fail++; }
+  }
+  persist(); setSelecting(false); render();
+  toast(fail ? `⚠️ ${ok} salvos, ${fail} com erro. Tente de novo.` : `${ok} ${ok === 1 ? 'livro atualizado' : 'livros atualizados'} ✔️`, 4000);
+});
 ['#home-pager', '#book-list', '#shelf-list'].forEach(id => {
   $(id).addEventListener('click', openCard);
   $(id).addEventListener('keydown', e => { if (e.key === 'Enter') openCard(e); });
@@ -1338,6 +1422,7 @@ $('#form-title').onsubmit = e => { e.preventDefault(); $('#title-input').blur();
 $('#title-results').onclick = e => { const b = e.target.closest('[data-isbn]'); if (!b) return;
   $('#title-results').innerHTML = ''; handleIsbn(b.dataset.isbn); };
 $('#form-book').onsubmit = saveBook;
+$('#form-book').addEventListener('change', e => { const el = e.target; if (TITLE_FIELDS.has(el.name) || TEXT_FIELDS.has(el.name)) el.value = fixCaps(el.name, el.value); });
 $('#f-isvol').onchange = e => {
   const f = $('#form-book'), on = e.target.checked;
   $('#vol-fields').classList.toggle('hidden', !on);
@@ -1347,13 +1432,13 @@ $('#btn-cancel').onclick = () => isEdit() ? go('#catalogo') : resetAdd();
 $('#search').oninput = render;
 const saveFilters = () => {
   const fs = filterState();
-  for (const id of ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort']) fs[id] = $('#' + id).value;
+  for (const id of ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort', 'f-recent']) fs[id] = $('#' + id).value;
   localStorage.setItem('livros.filtros', JSON.stringify(fs)); render();
 };
-['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort'].forEach(id => $('#' + id).onchange = saveFilters);
+['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort', 'f-recent'].forEach(id => $('#' + id).onchange = saveFilters);
 $('#f-dir').onclick = () => { const fs = filterState(); fs.dir = fs.dir === 'desc' ? 'asc' : 'desc'; localStorage.setItem('livros.filtros', JSON.stringify(fs)); render(); };
 $('#f-clear').onclick = () => {
-  ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status'].forEach(id => $('#' + id).value = ''); saveFilters();
+  ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-recent'].forEach(id => $('#' + id).value = ''); saveFilters();
 };
 $('#btn-i-read').onclick = iRead;
 $('#btn-i-reading').onclick = iReading;

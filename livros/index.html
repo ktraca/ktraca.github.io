@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="style.css?v=30">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=29" defer></script>
+  <script src="app.js?v=30" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -99,6 +99,13 @@
           </select></label>
           <label>Estante <select id="f-local"></select></label>
           <label>Dono <select id="f-dono"></select></label>
+          <label>Adicionados <select id="f-recent">
+            <option value="">Todos</option>
+            <option value="1">Hoje</option>
+            <option value="7">Últimos 7 dias</option>
+            <option value="30">Últimos 30 dias</option>
+            <option value="90">Últimos 3 meses</option>
+          </select></label>
           <label>Ordenar por <select id="f-sort">
             <option value="titulo">Título</option>
             <option value="autores">Autor</option>
@@ -113,7 +120,13 @@
           <button type="button" id="f-clear" class="small">Limpar filtros</button>
         </div>
       </details>
-      <p id="list-count" class="muted"></p>
+      <div class="list-bar"><p id="list-count" class="muted grow"></p>
+        <button type="button" id="btn-select" class="small">Selecionar</button></div>
+      <div id="sel-bar" class="sel-bar hidden">
+        <span id="sel-count" class="grow">0 selecionados</span>
+        <button type="button" id="sel-all" class="small">Todos</button>
+        <button type="button" id="sel-edit" class="small primary">Editar em lote</button>
+      </div>
       <div id="book-list" class="grid"></div>
     </section>
 
@@ -228,7 +241,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v29</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v30</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
@@ -280,6 +293,23 @@
     <label class="small">Ou cole o endereço de uma imagem
       <div class="row"><input id="img-url" type="url" class="grow" placeholder="https://…"><button type="button" id="img-use">Usar</button></div></label>
     <button type="button" id="img-reset" class="link small hidden">Voltar à imagem automática</button>
+  </dialog>
+
+  <dialog id="dlg-batch" aria-label="Editar em lote">
+    <form method="dialog" id="form-batch">
+      <h3>Editar em lote</h3>
+      <p class="muted small" id="batch-info"></p>
+      <p class="muted small">Só os campos preenchidos serão alterados. Os outros ficam como estão.</p>
+      <label>Onde está (estante, caixa…) <input name="localizacao" list="dl-local"></label>
+      <label>Gênero <input name="genero" list="dl-genero"></label>
+      <label>Dono <input name="dono" list="dl-dono"></label>
+      <label>Editora <input name="editora"></label>
+      <label>Assuntos <input name="assuntos"></label>
+      <div class="row">
+        <button value="cancel" formnovalidate>Cancelar</button>
+        <button value="save" class="primary grow" id="batch-save">Aplicar</button>
+      </div>
+    </form>
   </dialog>
 
   <div id="toast" role="status"></div>
