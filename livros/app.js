@@ -351,7 +351,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v12 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v13 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -597,6 +597,22 @@ function fillSelect(sel, values, label) {
 
 const SHELVES = { lendo: 'Lendo', quero: 'Quero ler', lidos: 'Já li' };
 let homeShelf = localStorage.getItem('livros.home') || 'lendo';
+const HOME_MAX = 6;
+function setShelf(k) {
+  homeShelf = k; localStorage.setItem('livros.home', k);
+  document.querySelectorAll('.seg [data-shelf]').forEach(t => {
+    const on = t.dataset.shelf === k; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
+  });
+}
+function fitPager() {
+  const pg = $('#home-pager'), cur = pg.querySelector(`[data-page="${homeShelf}"]`);
+  if (cur) pg.style.height = cur.scrollHeight + 'px';
+}
+function syncPager(smooth) {
+  const pg = $('#home-pager'), i = Object.keys(SHELVES).indexOf(homeShelf);
+  if (pg.clientWidth) pg.scrollTo({ left: i * pg.clientWidth, behavior: smooth ? 'smooth' : 'instant' });
+  fitPager();
+}
 if (!SHELVES[homeShelf]) homeShelf = 'lendo';
 function groups(keyFn) {
   const m = new Map();
@@ -620,12 +636,17 @@ function renderHome() {
     const sh = SHELVES[t.dataset.shelf], n = { lendo: reading, quero: want, lidos: read }[t.dataset.shelf].length;
     t.innerHTML = `${sh}<span class="count">${n || ''}</span>`;
   });
-  const list = { lendo: reading, quero: want, lidos: read }[homeShelf] || reading;
-  $('#home-books').innerHTML = list.length ? list.map(b => bookCard(b, { tags: false })).join('')
-    : `<p class="empty">${!L.length ? 'Seu catálogo está vazio. Toque no + para adicionar o primeiro livro.'
-      : homeShelf === 'lendo' ? 'Nenhum livro em leitura. Abra um livro e toque em "Estou lendo".'
-      : homeShelf === 'quero' ? 'Sua lista de leitura está vazia. Abra um livro e toque em "Quero ler".'
-      : 'Nenhum livro marcado como lido ainda.'}</p>`;
+  const lists = { lendo: reading, quero: want, lidos: read };
+  const EMPTY = { lendo: 'Nenhum livro em leitura. Abra um livro e toque em "Lendo".',
+    quero: 'Sua lista de leitura está vazia. Abra um livro e toque em "Quero ler".', lidos: 'Nenhum livro marcado como lido ainda.' };
+  document.querySelectorAll('#home-pager [data-page]').forEach(pg => {
+    const k = pg.dataset.page, list = lists[k];
+    pg.innerHTML = list.length
+      ? `<div class="grid3">${list.slice(0, HOME_MAX).map(b => bookCard(b, { tags: false })).join('')}</div>` +
+        (list.length > HOME_MAX ? `<button type="button" class="see-all" data-all="${k}">Ver todos os ${list.length}</button>` : '')
+      : `<p class="empty">${!L.length ? 'Seu catálogo está vazio. Toque no + para adicionar o primeiro livro.' : EMPTY[k]}</p>`;
+  });
+  syncPager(false);
   const A = authorGroups(), G = genreGroups();
   $('#n-autores').textContent = A.length ? A.length : '';
   $('#n-generos').textContent = G.length ? G.length : '';
@@ -875,6 +896,7 @@ function show() {
   for (const d of ['#dlg-menu', '#dlg-book']) if ($(d).open) $(d).close();
   if (r.view !== 'add') { stopScan(); editing = false; }
   if (r.view === 'shelf') renderShelf();
+  if (r.view === 'home') syncPager(false);
   if (r.view === 'add' && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
   editing = false;
   window.scrollTo(0, 0);
@@ -888,11 +910,25 @@ $('#btn-menu').onclick = () => $('#dlg-menu').showModal();
 $('#dlg-menu').addEventListener('click', e => { if (e.target === $('#dlg-menu')) $('#dlg-menu').close(); });
 $('#btn-search').onclick = () => { go('#catalogo'); setTimeout(() => $('#search').focus(), 50); };
 $('#btn-reload').onclick = () => { $('#dlg-menu').close(); loadAll(); toast('Atualizando…'); };
-document.querySelectorAll('.seg [data-shelf]').forEach(t => t.onclick = () => {
-  homeShelf = t.dataset.shelf; localStorage.setItem('livros.home', homeShelf); renderHome();
+document.querySelectorAll('.seg [data-shelf]').forEach(t => t.onclick = () => { setShelf(t.dataset.shelf); syncPager(true); });
+// Deslizar o dedo para o lado troca entre Lendo, Quero ler e Já li.
+let pagerT;
+$('#home-pager').addEventListener('scroll', () => {
+  clearTimeout(pagerT);
+  pagerT = setTimeout(() => {
+    const pg = $('#home-pager'), i = Math.round(pg.scrollLeft / pg.clientWidth);
+    const k = Object.keys(SHELVES)[i]; if (k && k !== homeShelf) setShelf(k);
+    fitPager();
+  }, 90);
+}, { passive: true });
+$('#home-pager').addEventListener('click', e => {
+  const a = e.target.closest('[data-all]'); if (!a) return;
+  $('#f-status').value = { lendo: 'lendo', quero: 'quero', lidos: 'lido' }[a.dataset.all];
+  saveFilters(); go('#catalogo');
 });
+window.addEventListener('resize', () => syncPager(false));
 const openCard = e => { const c = e.target.closest('.bk'); if (c) openBook(c.dataset.isbn); };
-['#home-books', '#book-list', '#shelf-list'].forEach(id => {
+['#home-pager', '#book-list', '#shelf-list'].forEach(id => {
   $(id).addEventListener('click', openCard);
   $(id).addEventListener('keydown', e => { if (e.key === 'Enter') openCard(e); });
 });
