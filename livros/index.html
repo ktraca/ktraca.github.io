@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=26" defer></script>
+  <script src="app.js?v=27" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -175,6 +175,13 @@
           <label class="grow">Dono <input name="dono" list="dl-dono"></label>
         </div>
         <label>Onde está (estante, caixa…) <input name="localizacao" list="dl-local"></label>
+        <label class="inline"><input type="checkbox" id="f-isvol"> Faz parte de uma obra em volumes</label>
+        <div id="vol-fields" class="row hidden">
+          <label class="grow">Obra <input name="obra" list="dl-obra" placeholder="Nome da obra"></label>
+          <label class="num">Volume <input name="volume" type="number" min="1" inputmode="numeric"></label>
+          <label class="num">De <input name="volumes" type="number" min="1" inputmode="numeric" placeholder="total"></label>
+        </div>
+        <datalist id="dl-obra"></datalist>
         <fieldset class="readers">
           <legend>Quem já leu</legend>
           <div id="readers"></div>
@@ -217,7 +224,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small">Meus Livros <span id="ver">v26</span></p>
+    <p class="muted small">Meus Livros <span id="ver">v27</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
