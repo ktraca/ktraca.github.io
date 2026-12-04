@@ -392,7 +392,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v25 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v26 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -997,10 +997,14 @@ function openImgPicker(kind, name) {
   pickCtx = { kind, name };
   const d = $('#dlg-img');
   $('#img-title').textContent = name;
-  $('#img-q').value = kind === 'editora' ? `${name} logo` : kind === 'autor' ? name : `${name} livros`;
+  const f = $('#form-book');
+  if (kind === 'capa') pickCtx.book = { isbn: f.elements.isbn.value, titulo: f.elements.titulo.value, autores: f.elements.autores.value, capa: f.elements.capa.value };
+  $('#img-q').value = kind === 'capa' ? `${name} ${authorsOf({ autores: f.elements.autores.value })[0] || ''}`.trim()
+    : kind === 'editora' ? `${name} logo` : kind === 'autor' ? name : `${name} livros`;
   $('#img-url').value = '';
-  $('#img-reset').classList.toggle('hidden', !customImg(kind, name));
-  $('#img-grid').className = 'img-grid' + (kind === 'editora' ? ' contain' : '');
+  $('#img-reset').classList.toggle('hidden', kind === 'capa' || !customImg(kind, name));
+  $('#img-grid').className = 'img-grid' + (kind === 'editora' ? ' contain' : kind === 'capa' ? ' covers' : '');
+  $('#dlg-img .dlg-top span').textContent = kind === 'capa' ? 'Trocar capa' : 'Trocar imagem';
   d.showModal();
   runImgSearch();
 }
@@ -1008,7 +1012,13 @@ async function runImgSearch() {
   const q = $('#img-q').value.trim(); if (!q || !pickCtx) return;
   const grid = $('#img-grid'), ctx = pickCtx;
   grid.innerHTML = '<p class="muted">Buscando imagens…</p>';
-  const res = await searchImages(q, ctx.kind);
+  let res;
+  if (ctx.kind === 'capa') {
+    const first = ctx.firstQ === undefined ? (ctx.firstQ = q) : ctx.firstQ;
+    const book = q === first ? ctx.book : { isbn: '', titulo: q, autores: '', capa: '' };
+    const [cv, im] = await Promise.all([findCovers(book).catch(() => []), searchImages(q + ' capa livro', 'capa').catch(() => [])]);
+    res = [...cv.map(u => ({ u, src: 'capa' })), ...im.filter(r => !cv.includes(r.u))];
+  } else res = await searchImages(q, ctx.kind);
   if (pickCtx !== ctx) return;
   grid.innerHTML = res.length ? '' : '<p class="muted">Nada encontrado. Tente outras palavras ou cole o endereço de uma imagem.</p>';
   for (const r of res) {
@@ -1024,6 +1034,10 @@ async function chooseImg(url) {
   if (!pickCtx) return;
   const { kind, name } = pickCtx;
   $('#dlg-img').close();
+  if (kind === 'capa') {
+    const f = $('#form-book'); f.elements.capa.value = url; $('#cover-preview').src = url;
+    toast('Capa trocada. Toque em salvar para gravar.'); return;
+  }
   await setCustomImg(kind, name, url);
 }
 
@@ -1189,7 +1203,7 @@ $('#cam-idle').onclick = startScan;
 $('#btn-switch').onclick = switchCamera;
 $('#file-barcode').onchange = e => { if (e.target.files[0]) scanFile(e.target.files[0]); e.target.value = ''; };
 $('#file-cover').onchange = e => { if (e.target.files[0]) uploadCover(e.target.files[0]); e.target.value = ''; };
-$('#btn-find-cover').onclick = searchCovers;
+$('#btn-find-cover').onclick = () => openImgPicker('capa', $('#form-book').elements.titulo.value || 'Livro');
 $('#cover-options').onclick = e => {
   const u = e.target.dataset?.url; if (!u) return;
   $('#form-book').elements.capa.value = u; $('#cover-preview').src = u;
