@@ -351,7 +351,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v10 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v12 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -779,29 +779,44 @@ function observePhotos() {
 /* ---------- Detalhe do livro ---------- */
 function openBook(isbn) {
   const b = state.livros.find(x => x.isbn === isbn); if (!b) return;
+  const same = state.current === b && $('#dlg-book').open;
   state.current = b;
   const l = openLoan(isbn);
   const hist = state.emprestimos.filter(x => x.isbn === isbn);
   const others = parseReaders(b.leituras).filter(r => norm(r.nome) !== norm(myName()));
   const authorLinks = authorsOf(b).map(a => `<a href="#autor/${encodeURIComponent(a)}" data-close>${esc(a)}</a>`).join(', ');
-  $('#dlg-book-body').innerHTML = `<div class="head"><div class="cv">${coverHtml(b)}</div>
-    <div><h3>${esc(b.titulo)}</h3>${b.subtitulo ? `<div>${esc(b.subtitulo)}</div>` : ''}<div class="muted">${authorLinks}</div>
-    <div class="muted">${[b.editora, b.ano, b.paginas ? b.paginas + ' p.' : ''].filter(Boolean).map(esc).join(' · ')}</div>
-    <div class="muted">ISBN ${esc(b.isbn)}${b.localizacao ? ' · ' + esc(b.localizacao) : ''}</div>
-    ${b.genero ? `<div class="muted">Gênero: <a href="#genero/${encodeURIComponent(String(b.genero).trim())}" data-close>${esc(b.genero)}</a></div>` : ''}
-    ${b.dono ? `<div class="muted">Dono: ${esc(b.dono)}</div>` : ''}</div></div>
-    <div class="reading">${readingByMe(b)
-      ? `<span class="badge">Lendo desde ${fmtDate(myReadDate(b)) || '—'}</span><button type="button" data-mark="lido" class="small primary">Terminei de ler</button><button type="button" data-mark="nada" class="small">Parar de ler</button>`
-      : readByMe(b) ? `<span class="badge read">Você leu${myReadDate(b) ? ' em ' + fmtDate(myReadDate(b)) : ''}</span><button type="button" data-mark="lendo" class="small">Ler de novo</button>`
-      : wantByMe(b) ? `<span class="badge">Na sua lista desde ${fmtDate(myReadDate(b)) || '—'}</span><button type="button" data-mark="lendo" class="small primary">Comecei a ler</button><button type="button" data-mark="lido" class="small">Já li</button><button type="button" data-mark="nada" class="small">Tirar da lista</button>`
-      : `<button type="button" data-mark="lendo" class="small primary">Estou lendo</button><button type="button" data-mark="quero" class="small">Quero ler</button><button type="button" data-mark="lido" class="small">Já li</button>`}</div>
-    ${others.length ? `<p class="muted">Também leram: ${others.map(r => esc(r.nome) + (r.lendo ? ' (lendo)' : r.quero ? ' (quer ler)' : r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>` : ''}
-    ${b.sinopse ? `<p>${esc(b.sinopse)}</p>` : ''}
-    ${l ? `<p class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)} desde ${fmtDate(l.data_emprestimo)}</p>` : ''}
-    ${hist.length ? `<p class="muted">Histórico: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>` : ''}`;
+  const st = readingByMe(b) ? 'lendo' : wantByMe(b) ? 'quero' : readByMe(b) ? 'lido' : '';
+  const d = myReadDate(b) ? fmtDate(myReadDate(b)) : '';
+  const stLine = st === 'lido' ? `Você leu${d ? ' em ' + d : ''}` : st === 'lendo' ? `Lendo${d ? ' desde ' + d : ''}` : st === 'quero' ? `Na sua lista de leitura${d ? ' desde ' + d : ''}` : '';
+  const btn = (v, t) => `<button type="button" data-mark="${v}" class="${st === v ? 'on' : ''}" aria-pressed="${st === v}">${t}</button>`;
+  const details = [
+    b.subtitulo && `<p><b>${esc(b.subtitulo)}</b></p>`,
+    b.sinopse ? `<p class="sinopse">${esc(b.sinopse)}</p>` : '<p class="muted"><i>Este livro ainda não tem sinopse.</i></p>',
+    `<p class="muted small">${[b.paginas && b.paginas + ' páginas', b.genero && 'Gênero: ' + b.genero, b.localizacao && 'Onde está: ' + b.localizacao, b.dono && 'Dono: ' + b.dono].filter(Boolean).map(esc).join('<br>')}</p>`,
+    others.length && `<p class="muted small">Também leram: ${others.map(r => esc(r.nome) + (r.lendo ? ' (lendo)' : r.quero ? ' (quer ler)' : r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>`,
+    hist.length && `<p class="muted small">Empréstimos: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>`
+  ].filter(Boolean).join('');
+  $('#dlg-isbn').textContent = 'ISBN ' + b.isbn;
+  $('#dlg-book-body').innerHTML = `
+    <button type="button" class="flip" aria-label="Virar a capa e ver a sinopse">
+      <div class="flip-in">
+        <div class="face front">${coverHtml(b)}<span class="flip-hint">Sinopse</span></div>
+        <div class="face back"><h4>Sinopse</h4>${details}<span class="flip-hint">Voltar à capa</span></div>
+      </div>
+    </button>
+    <h3>${esc(b.titulo)}</h3>
+    <div class="by">${authorLinks}</div>
+    ${b.editora ? `<div class="muted">${esc(b.editora)}</div>` : ''}
+    ${b.ano ? `<div class="muted">${esc(b.ano)}</div>` : ''}
+    ${stLine || l ? `<div class="chips">${stLine ? `<span class="badge ${st === 'lido' ? 'read' : ''}">${stLine}</span>` : ''}${l ? `<span class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)}</span>` : ''}</div>` : ''}
+    <div class="acts">${btn('lido', 'Já li')}${btn('quero', 'Quero ler')}${btn('lendo', 'Lendo')}<button type="button" data-lend class="${l ? 'on' : ''}">${l ? 'Emprestado' : 'Emprestar'}</button></div>`;
+  $('#loan-info').innerHTML = l ? `<div class="card"><p><b>Emprestado a ${esc(l.pessoa)}</b>${l.contato ? ' · ' + esc(l.contato) : ''}</p>
+    <p class="muted">Desde ${fmtDate(l.data_emprestimo)}${l.devolver_ate ? ' · devolver até ' + fmtDate(l.devolver_ate) : ''}${isLate(l) ? ' · <b class="danger">atrasado</b>' : ''}</p>
+    <button type="button" class="primary" data-return="${esc(l.id)}">Marcar devolução</button></div>` : '';
   const fl = $('#form-lend'); fl.reset(); fl.elements.data_emprestimo.value = today();
   fl.classList.toggle('hidden', !!l);
-  if (!$('#dlg-book').open) $('#dlg-book').showModal();
+  if (!same) $('#lend-panel').classList.add('hidden');
+  if (!$('#dlg-book').open) { $('#dlg-book').showModal(); $('#dlg-book').scrollTop = 0; }
 }
 
 // estado: 'lendo' | 'quero' | 'lido' | 'nada'
@@ -811,7 +826,7 @@ async function markMine(b, estado) {
   try {
     const saved = await api('saveBook', { book: { ...b, leituras: formatReaders(readers) } });
     Object.assign(b, saved); persist(); render(); openBook(b.isbn);
-    toast(estado === 'lendo' ? 'Boa leitura!' : estado === 'quero' ? 'Anotado na sua lista' : estado === 'lido' ? 'Marcado como lido' : 'Leitura removida');
+    toast(estado === 'lendo' ? 'Boa leitura!' : estado === 'quero' ? 'Anotado na sua lista' : estado === 'lido' ? 'Marcado como lido' : 'Status removido');
   } catch (e) { toast('⚠️ ' + e.message); }
 }
 
@@ -883,7 +898,15 @@ const openCard = e => { const c = e.target.closest('.bk'); if (c) openBook(c.dat
 });
 $('#dlg-book').addEventListener('click', e => {
   if (e.target.closest('[data-close]')) $('#dlg-book').close();
-  const m = e.target.closest('[data-mark]'); if (m) markMine(state.current, m.dataset.mark);
+  const m = e.target.closest('[data-mark]');
+  if (m) { const b = state.current; const cur = readingByMe(b) ? 'lendo' : wantByMe(b) ? 'quero' : readByMe(b) ? 'lido' : '';
+    markMine(b, m.dataset.mark === cur ? 'nada' : m.dataset.mark); }
+  const f = e.target.closest('.flip'); if (f) f.classList.toggle('flipped');
+  if (e.target.closest('[data-lend]')) {
+    const p = $('#lend-panel'); p.classList.toggle('hidden');
+    if (!p.classList.contains('hidden')) setTimeout(() => { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); const i = $('#form-lend').elements.pessoa; if (!$('#form-lend').classList.contains('hidden')) i.focus({ preventScroll: true }); }, 50);
+  }
+  const r = e.target.closest('[data-return]'); if (r) returnLoan(r.dataset.return).then(() => openBook(state.current.isbn));
 });
 $('#btn-scan').onclick = startScan;
 $('#cam-idle').onclick = startScan;
