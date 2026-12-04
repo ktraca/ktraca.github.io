@@ -37,7 +37,7 @@ main { padding: 4px 18px 24px; max-width: 760px; margin: 0 auto; }
 .view { display: none; } .view.active { display: block; }
 
 /* Abas Lendo / Já li */
-.seg { display: flex; gap: 22px; margin: 6px 0 12px; border-bottom: 1px solid var(--line); }
+.seg { display: flex; gap: 18px; margin: 6px 0 12px; border-bottom: 1px solid var(--line); }
 .seg button { background: none; border: 0; padding: 8px 0 10px; font: 600 1.25rem/1 var(--display); color: var(--muted);
               border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
 .seg button.active { color: var(--ink); border-bottom-color: var(--ink); }

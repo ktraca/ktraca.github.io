@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=9" defer></script>
+  <script src="app.js?v=10" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -45,6 +45,7 @@
     <section id="view-home" class="view">
       <div class="seg" role="tablist">
         <button role="tab" data-shelf="lendo" class="active">Lendo</button>
+        <button role="tab" data-shelf="quero">Quero ler</button>
         <button role="tab" data-shelf="lidos">Já li</button>
       </div>
       <div id="home-books" class="carousel"></div>
@@ -74,6 +75,7 @@
           <label>Leitura <select id="f-status">
             <option value="">Todos</option>
             <option value="lendo">Estou lendo</option>
+            <option value="quero">Quero ler</option>
             <option value="lido">Lidos por mim</option>
             <option value="naolido">Não lidos por mim</option>
             <option value="emprestado">Emprestados</option>
@@ -162,6 +164,7 @@
           <div id="readers"></div>
           <div class="row">
             <button type="button" id="btn-i-reading" class="small">Estou lendo</button>
+            <button type="button" id="btn-i-want" class="small">Quero ler</button>
             <button type="button" id="btn-i-read" class="small">Eu li</button>
             <button type="button" id="btn-add-reader" class="small">Adicionar leitor</button>
           </div>
@@ -197,7 +200,7 @@
       <button id="btn-config"><svg><use href="#i-gear"/></svg>Configurações</button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small">Meus Livros <span id="ver">v9</span></p>
+    <p class="muted small">Meus Livros <span id="ver">v10</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
