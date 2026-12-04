@@ -86,6 +86,8 @@ function sheet_(name, cols) {
     // Tudo como texto: evita que o ISBN vire número e que as datas mudem de formato.
     sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@');
   }
+  // Colunas novas em versões novas do app: garante que a aba tenha espaço para todas.
+  if (sh.getMaxColumns() < cols.length) sh.insertColumnsAfter(sh.getMaxColumns(), cols.length - sh.getMaxColumns());
   return sh;
 }
 
