@@ -230,35 +230,41 @@ async function lookup(isbn) {
 /* ---------- Leitores ---------- */
 const myName = () => (cfg().nome || 'Alfredo').trim();
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-// "Alfredo (2026-11-20); Maria" <-> [{nome, data}]
+// "Alfredo (2026-11-20); Maria; Ana (lendo 2026-12-01)" <-> [{nome, data, lendo}]
 function parseReaders(txt) {
   return String(txt || '').split(';').map(x => x.trim()).filter(Boolean).map(x => {
-    const m = x.match(/^(.*?)\s*(?:\((\d{4}-\d{2}-\d{2})?\))?$/);
-    return { nome: (m ? m[1] : x).trim(), data: m && m[2] || '' };
+    const m = x.match(/^(.*?)\s*(?:\((lendo)?\s*(\d{4}-\d{2}-\d{2})?\))?$/i);
+    return { nome: (m ? m[1] : x).trim(), data: m && m[3] || '', lendo: !!(m && m[2]) };
   });
 }
-const formatReaders = list => list.filter(r => r.nome).map(r => r.data ? `${r.nome} (${r.data})` : r.nome).join('; ');
-const readByMe = b => parseReaders(b.leituras).some(r => norm(r.nome) === norm(myName()));
-const myReadDate = b => (parseReaders(b.leituras).find(r => norm(r.nome) === norm(myName())) || {}).data;
+const formatReaders = list => list.filter(r => r.nome).map(r =>
+  r.lendo ? `${r.nome} (lendo${r.data ? ' ' + r.data : ''})` : r.data ? `${r.nome} (${r.data})` : r.nome).join('; ');
+const myEntry = b => parseReaders(b.leituras).find(r => norm(r.nome) === norm(myName()));
+const readByMe = b => { const r = myEntry(b); return !!r && !r.lendo; };
+const readingByMe = b => !!myEntry(b)?.lendo;
+const myReadDate = b => (myEntry(b) || {}).data;
 
 function addReaderRow(r = { nome: '', data: '' }) {
   const div = document.createElement('div'); div.className = 'reader-row';
+  if (r.lendo) div.dataset.lendo = '1';
   div.innerHTML = `<input type="text" placeholder="Nome" list="dl-leitor" value="${esc(r.nome)}">
-    <input type="date" value="${esc(r.data)}"><button type="button" aria-label="Remover">✕</button>`;
+    <input type="date" value="${esc(r.data)}" aria-label="${r.lendo ? 'Começou em' : 'Leu em'}">${r.lendo ? '<span class="tag">lendo</span>' : ''}<button type="button" aria-label="Remover">✕</button>`;
   div.querySelector('button').onclick = () => div.remove();
   $('#readers').appendChild(div);
   return div;
 }
 function readersFromForm() {
   return [...document.querySelectorAll('#readers .reader-row')].map(d => ({
-    nome: d.querySelector('[type=text]').value.trim(), data: d.querySelector('[type=date]').value }));
+    nome: d.querySelector('[type=text]').value.trim(), data: d.querySelector('[type=date]').value, lendo: !!d.dataset.lendo }));
 }
-function iRead() {
+function setMyRow(lendo) {
   const rows = [...document.querySelectorAll('#readers .reader-row')];
   const mine = rows.find(d => norm(d.querySelector('[type=text]').value) === norm(myName()));
-  const row = mine || addReaderRow({ nome: myName(), data: '' });
-  const d = row.querySelector('[type=date]'); if (!d.value) d.value = today();
+  if (mine) mine.remove();
+  addReaderRow({ nome: myName(), data: today(), lendo });
 }
+const iRead = () => setMyRow(false);
+const iReading = () => setMyRow(true);
 
 function fillDatalists() {
   const uniq = arr => [...new Set(arr.map(x => String(x || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -341,9 +347,9 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v8 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v9 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
-  $('#btn-scan').textContent = '⏹️ Parar';
+  scanButton(true);
   scanStatus('Abrindo a câmera…');
   const det = await getDetector();
   try {
@@ -364,7 +370,7 @@ async function openCamera(constraints) {
   if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
   camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: constraints });
   video.srcObject = camStream;
-  $('#cam-box').classList.remove('hidden');
+  $('#cam-box').classList.add('live');
   video.play().catch(() => { });
   // Espera chegar imagem de verdade (até 4 s).
   for (let i = 0; i < 20; i++) { if (video.videoWidth > 0 && video.readyState >= 2) return true; await wait(200); }
@@ -443,12 +449,17 @@ async function startLib() {
 async function stopScan() {
   clearInterval(camTimer); camTimer = null;
   if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
-  const v = $('#cam'); v.srcObject = null; $('#cam-box').classList.add('hidden'); $('#btn-switch').classList.add('hidden');
+  const v = $('#cam'); v.srcObject = null; $('#cam-box').classList.remove('live'); $('#btn-switch').classList.add('hidden');
   if (scanner) {
     try { if (scanner.isScanning) await scanner.stop(); scanner.clear(); } catch { }
     scanner = null;
   }
-  $('#btn-scan').textContent = '📷 Escanear código';
+  scanButton(false);
+}
+function scanButton(on) {
+  const b = $('#btn-scan'); b.classList.toggle('on', on);
+  b.setAttribute('aria-label', on ? 'Parar câmera' : 'Escanear código');
+  b.querySelector('use').setAttribute('href', on ? '#i-stop' : '#i-scan');
 }
 
 async function scanFile(file) {
@@ -536,6 +547,40 @@ const isLate = l => l.devolver_ate && !l.data_devolucao && l.devolver_ate < toda
 
 const splitAuthors = a => String(a || '').split(';').map(x => x.trim()).filter(Boolean);
 const filterState = () => JSON.parse(localStorage.getItem('livros.filtros') || '{}');
+const SMALL = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'y', 'van', 'von', 'del', 'la', 'le']);
+// "ASSIS, MACHADO DE" -> "Machado de Assis"
+function displayAuthor(a) {
+  let s = String(a || '').trim();
+  const m = s.match(/^([^,]+),\s*([^,]+)$/); if (m) s = `${m[2]} ${m[1]}`;
+  if (s === s.toUpperCase() && /[A-Z]/.test(s))
+    s = s.toLowerCase().split(/\s+/).map((w, i) => i && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  return s.replace(/\s+/g, ' ');
+}
+const authorsOf = b => splitAuthors(b.autores).map(displayAuthor);
+const initials = s => String(s || '?').split(/\s+/).filter(w => w && !SMALL.has(w.toLowerCase())).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const TONES = ['#6b4f3a', '#4f5d4a', '#5a4a5e', '#7a5b3a', '#3f5560', '#6e4545', '#56523f'];
+const tone = s => TONES[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length];
+const coverHtml = b => b.capa
+  ? `<img src="${esc(b.capa)}" alt="" loading="lazy">`
+  : `<div class="ph-cover" style="background:${tone(b.titulo)}">${esc(b.titulo)}</div>`;
+
+function bookCard(b, opts = {}) {
+  const l = openLoan(b.isbn);
+  const tags = [];
+  if (opts.tags !== false) {
+    if (readingByMe(b)) tags.push('<span class="tag">Lendo</span>');
+    if (l) tags.push(`<span class="tag ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)}</span>`);
+  }
+  return `<article class="bk" data-isbn="${esc(b.isbn)}" tabindex="0">
+    <div class="cv">${coverHtml(b)}</div>
+    <div class="t">${esc(b.titulo)}</div>
+    <div class="a">${esc(authorsOf(b).join(', '))}</div>
+    <div class="e">${esc(b.editora)}</div>
+    <div class="y">${esc(b.ano)}</div>
+    ${tags.join('')}
+    ${readByMe(b) ? '<span class="ok" title="Já li"><svg><use href="#i-check"/></svg></span>' : ''}
+  </article>`;
+}
 
 function fillSelect(sel, values, label) {
   const cur = sel.value || filterState()[sel.id] || '';
@@ -543,6 +588,72 @@ function fillSelect(sel, values, label) {
   sel.innerHTML = `<option value="">${label}</option>` + uniq.map(v => `<option>${esc(v)}</option>`).join('') +
     (values.some(v => !String(v || '').trim()) ? '<option value="__vazio">(sem informação)</option>' : '');
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+}
+
+let homeShelf = localStorage.getItem('livros.home') || 'lendo';
+function groups(keyFn) {
+  const m = new Map();
+  for (const b of state.livros) for (const name of keyFn(b)) {
+    const k = norm(name); if (!k) continue;
+    if (!m.has(k)) m.set(k, { name, books: [] });
+    m.get(k).books.push(b);
+  }
+  return [...m.values()].sort((a, b) => b.books.length - a.books.length || a.name.localeCompare(b.name, 'pt-BR'));
+}
+const authorGroups = () => groups(authorsOf);
+const genreGroups = () => groups(b => b.genero ? [String(b.genero).trim()] : []);
+
+function renderHome() {
+  const L = state.livros;
+  const reading = L.filter(readingByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
+  const read = L.filter(readByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
+  document.querySelectorAll('.seg [data-shelf]').forEach(t => {
+    const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
+    const n = t.dataset.shelf === 'lendo' ? reading.length : read.length;
+    t.innerHTML = `${t.dataset.shelf === 'lendo' ? 'Lendo' : 'Já li'}<span class="count">${n || ''}</span>`;
+  });
+  const list = homeShelf === 'lendo' ? reading : read;
+  $('#home-books').innerHTML = list.length ? list.map(b => bookCard(b, { tags: false })).join('')
+    : `<p class="empty">${!L.length ? 'Seu catálogo está vazio. Toque no + para adicionar o primeiro livro.'
+      : homeShelf === 'lendo' ? 'Nenhum livro em leitura. Abra um livro e toque em "Estou lendo".'
+      : 'Nenhum livro marcado como lido ainda.'}</p>`;
+  const A = authorGroups(), G = genreGroups();
+  $('#n-autores').textContent = A.length ? A.length : '';
+  $('#n-generos').textContent = G.length ? G.length : '';
+  $('#home-authors').innerHTML = A.length ? A.map(a => personHtml('autor', a)).join('') : '<p class="empty">Os autores aparecem aqui.</p>';
+  $('#home-genres').innerHTML = G.length ? G.map(g => personHtml('genero', g)).join('') : '<p class="empty">Preencha o gênero dos livros para vê-los aqui.</p>';
+  observePhotos();
+}
+function circleInner(kind, g) {
+  if (kind === 'genero') {
+    const withCover = g.books.find(b => b.capa);
+    return withCover ? `<img src="${esc(withCover.capa)}" alt="" loading="lazy">` : esc(initials(g.name));
+  }
+  const p = photoCache()[norm(g.name)];
+  return p && p.u ? `<img src="${esc(p.u)}" alt="" loading="lazy">` : esc(initials(g.name));
+}
+function personHtml(kind, g) {
+  return `<a class="person" href="#${kind}/${encodeURIComponent(g.name)}">
+    <div class="circle" ${kind === 'autor' ? `data-photo="${esc(g.name)}"` : `style="background:${tone(g.name)};color:#f6efe0"`}>${circleInner(kind, g)}</div>
+    <span>${esc(g.name)}</span><small>${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'}</small></a>`;
+}
+
+function renderShelf() {
+  const r = route(); if (r.view !== 'shelf') return;
+  const kind = r.kind, key = norm(r.name);
+  const g = (kind === 'autor' ? authorGroups() : genreGroups()).find(x => norm(x.name) === key) || { name: r.name, books: [] };
+  $('#title').textContent = kind === 'autor' ? 'Autor' : 'Gênero';
+  $('#shelf-name').textContent = g.name;
+  $('#shelf-count').textContent = `${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'} no seu acervo`;
+  const pic = $('#shelf-pic');
+  pic.removeAttribute('data-photo'); pic.removeAttribute('style'); pic.dataset.done = '';
+  if (kind === 'autor') pic.dataset.photo = g.name; else pic.style.cssText = `background:${tone(g.name)};color:#f6efe0`;
+  pic.innerHTML = circleInner(kind, g);
+  const desc = kind === 'autor' ? photoCache()[key]?.d : '';
+  $('#shelf-desc').textContent = desc || '';
+  const books = [...g.books].sort((a, b) => String(a.ano || '9999').localeCompare(String(b.ano || '9999')) || a.titulo.localeCompare(b.titulo, 'pt-BR'));
+  $('#shelf-list').innerHTML = books.map(b => bookCard(b)).join('') || '<p class="empty">Nenhum livro.</p>';
+  observePhotos();
 }
 
 function render() {
@@ -554,17 +665,17 @@ function render() {
   const fs = filterState();
   if (!$('#f-status').dataset.init) { $('#f-status').value = fs['f-status'] || ''; $('#f-sort').value = fs['f-sort'] || 'titulo'; $('#f-status').dataset.init = 1; }
   const dir = fs.dir === 'desc' ? -1 : 1;
-  $('#f-dir').textContent = dir === 1 ? '⬆️ Crescente' : '⬇️ Decrescente';
+  $('#f-dir').textContent = dir === 1 ? 'Ordem crescente' : 'Ordem decrescente';
 
   const q = norm($('#search').value);
   const fa = $('#f-autor').value, fg = $('#f-genero').value, fl = $('#f-local').value,
         fd = $('#f-dono').value, st = $('#f-status').value, sortBy = $('#f-sort').value || 'titulo';
   const match = (val, f) => !f || (f === '__vazio' ? !String(val || '').trim() : String(val || '').trim() === f);
   const list = L.filter(b =>
-      (!q || norm([b.titulo, b.subtitulo, b.autores, b.editora, b.isbn, b.assuntos, b.genero, b.localizacao, b.dono, b.leituras].join(' ')).includes(q)) &&
+      (!q || norm([b.titulo, b.subtitulo, b.autores, authorsOf(b).join(' '), b.editora, b.isbn, b.assuntos, b.genero, b.localizacao, b.dono, b.leituras].join(' ')).includes(q)) &&
       (!fa || (fa === '__vazio' ? !splitAuthors(b.autores).length : splitAuthors(b.autores).includes(fa))) &&
       match(b.genero, fg) && match(b.localizacao, fl) && match(b.dono, fd) &&
-      (!st || (st === 'lido' && readByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
+      (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
               (st === 'emprestado' && openLoan(b.isbn)) || (st === 'disponivel' && !openLoan(b.isbn))))
     .sort((a, b) => {
       const va = String(a[sortBy] || ''), vb = String(b[sortBy] || '');
@@ -575,59 +686,122 @@ function render() {
   const nf = [fa, fg, fl, fd, st].filter(Boolean).length;
   $('#filter-count').textContent = nf; $('#filter-count').classList.toggle('hidden', !nf);
   $('#list-count').textContent = `${list.length} de ${L.length} livros`;
-  $('#book-list').innerHTML = list.map(b => {
-    const l = openLoan(b.isbn);
-    return `<li data-isbn="${esc(b.isbn)}">
-      <img src="${esc(b.capa || PLACEHOLDER)}" alt="" loading="lazy">
-      <div><div class="t">${esc(b.titulo)}</div><div class="muted">${esc(b.autores)}</div>
-      <div class="muted">${esc(b.editora)} ${esc(b.ano)}${b.genero ? ' · ' + esc(b.genero) : ''}</div>
-      ${b.localizacao ? `<div class="muted">📍 ${esc(b.localizacao)}</div>` : ''}
-      ${readByMe(b) ? `<span class="badge read">✔️ Lido${myReadDate(b) ? ' em ' + fmtDate(myReadDate(b)) : ''}</span> ` : ''}
-      ${l ? `<span class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)}</span>` : ''}</div></li>`;
-  }).join('');
+  $('#book-list').innerHTML = list.map(b => bookCard(b)).join('');
 
   const showAll = $('#show-returned').checked;
   const loans = state.emprestimos.filter(l => showAll || !l.data_devolucao)
     .sort((a, b) => (b.data_emprestimo || '').localeCompare(a.data_emprestimo || ''));
+  const byIsbn = isbn => state.livros.find(b => b.isbn === isbn) || {};
   $('#loan-list').innerHTML = loans.length ? loans.map(l => `<li>
-      <div><b>${esc(l.titulo)}</b></div>
-      <div>👤 ${esc(l.pessoa)} ${l.contato ? '· ' + esc(l.contato) : ''}</div>
+      <div class="cv">${coverHtml({ ...byIsbn(l.isbn), titulo: l.titulo })}</div>
+      <div class="grow"><div><b>${esc(l.titulo)}</b></div>
+      <div>Para ${esc(l.pessoa)} ${l.contato ? '· ' + esc(l.contato) : ''}</div>
       <div class="muted">Emprestado em ${fmtDate(l.data_emprestimo)}${l.devolver_ate ? ' · devolver até ' + fmtDate(l.devolver_ate) : ''}</div>
       ${l.data_devolucao ? `<span class="badge">Devolvido em ${fmtDate(l.data_devolucao)}</span>`
         : `${isLate(l) ? '<span class="badge late">Atrasado</span>' : ''}
-           <div class="row"><button data-return="${esc(l.id)}" class="primary">✔️ Marcar devolução</button></div>`}
-    </li>`).join('') : '<p class="muted">Nenhum empréstimo em aberto.</p>';
+           <div class="row"><button data-return="${esc(l.id)}" class="primary small">Marcar devolução</button></div>`}</div>
+    </li>`).join('') : '<p class="empty">Nenhum empréstimo em aberto.</p>';
+  renderHome();
+  renderShelf();
 }
 
+/* ---------- Fotos dos autores (Wikipedia e Open Library) ---------- */
+const PHOTO_KEY = 'livros.fotos';
+let _photos = null;
+const photoCache = () => _photos || (_photos = JSON.parse(localStorage.getItem(PHOTO_KEY) || '{}'));
+const savePhotos = () => { try { localStorage.setItem(PHOTO_KEY, JSON.stringify(_photos)); } catch { } };
+const WRITER = /escrit|autor|author|writer|poet|romanc|novel|jornalist|journalist|cronist|contist|dramaturg|playwright|ensaist|essayist|filosof|philosoph|historiad|historian|teolog|theolog|quadrinh|cartun|cartoon|ilustrad|illustrat|psicolog|psycholog|psicanal|psychoanal|sociolog|antropolog|anthropolog|economist|cientista|scientist|professor|academic|biograf|biograph|educador|educator|critic|tradutor|translator|roteirist|screenwriter|politic|medic|physician|padre|priest|jurist|humorist|comedian|music|cantor|singer|compositor|composer|chef|cozinheir|pastor|monge|monk|rabin|rabbi|lama|ativist|activist|empresari|businessm|youtuber|apresentador|presenter|psiquiatr|psychiatr|neurocient|neuroscien|matematic|mathematic|fisic|physicist|astronom|biolog|cineasta|filmmaker|artista|artist|fotograf|photograph|santo|saint|papa|pope|crist|christian|spiritual|espirit|medium|monja|nun|cardeal|cardinal|bispo|bishop/;
+const lastName = n => norm(n).split(/\s+/).filter(w => w.length > 2 && !SMALL.has(w)).pop() || norm(n);
+
+async function wikiPhoto(name, lang) {
+  const u = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&generator=search` +
+    `&gsrsearch=${encodeURIComponent(name)}&gsrlimit=4&prop=pageimages|description&piprop=thumbnail&pithumbsize=240`;
+  const d = await getJson(u);
+  const pages = Object.values(d?.query?.pages || {}).sort((a, b) => a.index - b.index);
+  const ln = lastName(name);
+  for (const p of pages) {
+    if (!p.thumbnail || !norm(p.title).includes(ln)) continue;
+    if (!WRITER.test(norm(p.description || ''))) continue;
+    return { u: p.thumbnail.source, d: p.description || '' };
+  }
+  return null;
+}
+async function olPhoto(name) {
+  const d = await getJson(`https://openlibrary.org/search/authors.json?q=${encodeURIComponent(name)}&limit=1`);
+  const a = d?.docs?.[0];
+  if (!a || !norm(a.name).includes(lastName(name))) return null;
+  const u = `https://covers.openlibrary.org/a/olid/${a.key}-M.jpg?default=false`;
+  return (await imageExists(u)) ? { u, d: '' } : null;
+}
+async function findPhoto(name) {
+  return await wikiPhoto(name, 'pt') || await wikiPhoto(name, 'en') || await olPhoto(name);
+}
+const photoQueue = []; let photoBusy = false;
+function queuePhoto(name) {
+  const k = norm(name), c = photoCache()[k];
+  if (c && (c.u || Date.now() - c.t < 7 * 864e5)) return;
+  if (!photoQueue.includes(name)) photoQueue.push(name);
+  runPhotos();
+}
+async function runPhotos() {
+  if (photoBusy) return; photoBusy = true;
+  while (photoQueue.length) {
+    const name = photoQueue.shift();
+    let r = null; try { r = await findPhoto(name); } catch { }
+    photoCache()[norm(name)] = { u: r?.u || '', d: r?.d || '', t: Date.now() }; savePhotos();
+    if (r?.u) document.querySelectorAll('[data-photo]').forEach(el => {
+      if (norm(el.dataset.photo) === norm(name)) el.innerHTML = `<img src="${esc(r.u)}" alt="">`;
+    });
+    if (r?.d && route().view === 'shelf' && norm(route().name) === norm(name)) $('#shelf-desc').textContent = r.d;
+  }
+  photoBusy = false;
+}
+const photoObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) { photoObs.unobserve(e.target); queuePhoto(e.target.dataset.photo); }
+}), { rootMargin: '0px 200px' }) : null;
+function observePhotos() {
+  document.querySelectorAll('[data-photo]').forEach(el => {
+    if (el.querySelector('img') || el.dataset.obs) return;
+    el.dataset.obs = 1;
+    if (photoObs) photoObs.observe(el); else queuePhoto(el.dataset.photo);
+  });
+}
+
+/* ---------- Detalhe do livro ---------- */
 function openBook(isbn) {
   const b = state.livros.find(x => x.isbn === isbn); if (!b) return;
   state.current = b;
   const l = openLoan(isbn);
   const hist = state.emprestimos.filter(x => x.isbn === isbn);
-  $('#dlg-book-body').innerHTML = `<div class="head"><img class="cover" src="${esc(b.capa || PLACEHOLDER)}" alt="">
-    <div><h3>${esc(b.titulo)}</h3><div>${esc(b.subtitulo)}</div><div class="muted">${esc(b.autores)}</div>
-    <div class="muted">${esc(b.editora)} · ${esc(b.ano)} · ${esc(b.paginas)} p.</div>
-    <div class="muted">ISBN ${esc(b.isbn)}${b.localizacao ? ' · 📍 ' + esc(b.localizacao) : ''}</div>
-    ${b.genero ? `<div class="muted">Gênero: ${esc(b.genero)}</div>` : ''}
+  const others = parseReaders(b.leituras).filter(r => norm(r.nome) !== norm(myName()));
+  const authorLinks = authorsOf(b).map(a => `<a href="#autor/${encodeURIComponent(a)}" data-close>${esc(a)}</a>`).join(', ');
+  $('#dlg-book-body').innerHTML = `<div class="head"><div class="cv">${coverHtml(b)}</div>
+    <div><h3>${esc(b.titulo)}</h3>${b.subtitulo ? `<div>${esc(b.subtitulo)}</div>` : ''}<div class="muted">${authorLinks}</div>
+    <div class="muted">${[b.editora, b.ano, b.paginas ? b.paginas + ' p.' : ''].filter(Boolean).map(esc).join(' · ')}</div>
+    <div class="muted">ISBN ${esc(b.isbn)}${b.localizacao ? ' · ' + esc(b.localizacao) : ''}</div>
+    ${b.genero ? `<div class="muted">Gênero: <a href="#genero/${encodeURIComponent(String(b.genero).trim())}" data-close>${esc(b.genero)}</a></div>` : ''}
     ${b.dono ? `<div class="muted">Dono: ${esc(b.dono)}</div>` : ''}</div></div>
-    ${readByMe(b) ? `<p class="badge read">✔️ Você leu${myReadDate(b) ? ' em ' + fmtDate(myReadDate(b)) : ''}</p>`
-      : `<p><button type="button" id="btn-mark-read" class="small">✔️ Marcar como lido por mim</button></p>`}
-    ${b.leituras ? `<p class="muted">Leram: ${parseReaders(b.leituras).map(r => esc(r.nome) + (r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>` : ''}
+    <div class="reading">${readingByMe(b)
+      ? `<span class="badge">Lendo desde ${fmtDate(myReadDate(b)) || '—'}</span><button type="button" data-mark="lido" class="small primary">Terminei de ler</button><button type="button" data-mark="nada" class="small">Parar de ler</button>`
+      : readByMe(b) ? `<span class="badge read">Você leu${myReadDate(b) ? ' em ' + fmtDate(myReadDate(b)) : ''}</span><button type="button" data-mark="lendo" class="small">Ler de novo</button>`
+      : `<button type="button" data-mark="lendo" class="small primary">Estou lendo</button><button type="button" data-mark="lido" class="small">Já li</button>`}</div>
+    ${others.length ? `<p class="muted">Também leram: ${others.map(r => esc(r.nome) + (r.lendo ? ' (lendo)' : r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>` : ''}
     ${b.sinopse ? `<p>${esc(b.sinopse)}</p>` : ''}
     ${l ? `<p class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)} desde ${fmtDate(l.data_emprestimo)}</p>` : ''}
     ${hist.length ? `<p class="muted">Histórico: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>` : ''}`;
   const fl = $('#form-lend'); fl.reset(); fl.elements.data_emprestimo.value = today();
   fl.classList.toggle('hidden', !!l);
-  const mr = $('#btn-mark-read'); if (mr) mr.onclick = () => markRead(b);
-  $('#dlg-book').showModal();
+  if (!$('#dlg-book').open) $('#dlg-book').showModal();
 }
 
-async function markRead(b) {
+// estado: 'lendo' | 'lido' | 'nada'
+async function markMine(b, estado) {
   const readers = parseReaders(b.leituras).filter(r => norm(r.nome) !== norm(myName()));
-  readers.push({ nome: myName(), data: today() });
+  if (estado !== 'nada') readers.push({ nome: myName(), data: today(), lendo: estado === 'lendo' });
   try {
     const saved = await api('saveBook', { book: { ...b, leituras: formatReaders(readers) } });
-    Object.assign(b, saved); persist(); render(); openBook(b.isbn); toast('Marcado como lido ✔️');
+    Object.assign(b, saved); persist(); render(); openBook(b.isbn);
+    toast(estado === 'lendo' ? 'Boa leitura!' : estado === 'lido' ? 'Marcado como lido' : 'Leitura removida');
   } catch (e) { toast('⚠️ ' + e.message); }
 }
 
@@ -657,15 +831,54 @@ function openConfig() {
   $('#dlg-config').showModal();
 }
 
+
+/* ---------- Navegação ---------- */
+const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar' };
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  const m = h.match(/^(autor|genero)\/(.+)$/);
+  if (m) return { view: 'shelf', kind: m[1], name: m[2] };
+  return { view: { catalogo: 'list', emprestimos: 'loans', adicionar: 'add' }[h] || 'home' };
+}
+let editing = false;
+function show() {
+  const r = route();
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + r.view));
+  document.querySelectorAll('nav.bottom [data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === r.view));
+  $('#title').textContent = TITLES[r.view] || '';
+  $('#btn-back').classList.toggle('hidden', r.view === 'home');
+  for (const d of ['#dlg-menu', '#dlg-book']) if ($(d).open) $(d).close();
+  if (r.view !== 'add') { stopScan(); editing = false; }
+  if (r.view === 'shelf') renderShelf();
+  if (r.view === 'add' && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
+  editing = false;
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', show);
+const go = hash => { if (location.hash === hash) show(); else location.hash = hash; };
+
 /* ---------- Eventos ---------- */
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + b.dataset.view));
-  if (b.dataset.view !== 'add') stopScan();
+$('#btn-back').onclick = () => history.length > 1 ? history.back() : go('#inicio');
+$('#btn-menu').onclick = () => $('#dlg-menu').showModal();
+$('#dlg-menu').addEventListener('click', e => { if (e.target === $('#dlg-menu')) $('#dlg-menu').close(); });
+$('#btn-search').onclick = () => { go('#catalogo'); setTimeout(() => $('#search').focus(), 50); };
+$('#btn-reload').onclick = () => { $('#dlg-menu').close(); loadAll(); toast('Atualizando…'); };
+document.querySelectorAll('.seg [data-shelf]').forEach(t => t.onclick = () => {
+  homeShelf = t.dataset.shelf; localStorage.setItem('livros.home', homeShelf); renderHome();
+});
+const openCard = e => { const c = e.target.closest('.bk'); if (c) openBook(c.dataset.isbn); };
+['#home-books', '#book-list', '#shelf-list'].forEach(id => {
+  $(id).addEventListener('click', openCard);
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter') openCard(e); });
+});
+$('#dlg-book').addEventListener('click', e => {
+  if (e.target.closest('[data-close]')) $('#dlg-book').close();
+  const m = e.target.closest('[data-mark]'); if (m) markMine(state.current, m.dataset.mark);
 });
 $('#btn-scan').onclick = startScan;
+$('#cam-idle').onclick = startScan;
 $('#btn-switch').onclick = switchCamera;
-$('#file-barcode').onchange = e => e.target.files[0] && scanFile(e.target.files[0]);
+$('#file-barcode').onchange = e => { if (e.target.files[0]) scanFile(e.target.files[0]); e.target.value = ''; };
 $('#file-cover').onchange = e => { if (e.target.files[0]) uploadCover(e.target.files[0]); e.target.value = ''; };
 $('#btn-find-cover').onclick = searchCovers;
 $('#cover-options').onclick = e => {
@@ -688,14 +901,14 @@ $('#f-clear').onclick = () => {
   ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status'].forEach(id => $('#' + id).value = ''); saveFilters();
 };
 $('#btn-i-read').onclick = iRead;
+$('#btn-i-reading').onclick = iReading;
 $('#btn-add-reader').onclick = () => addReaderRow().querySelector('input').focus();
 $('#show-returned').onchange = render;
-$('#book-list').onclick = e => { const li = e.target.closest('li'); if (li) openBook(li.dataset.isbn); };
 $('#loan-list').onclick = e => { const id = e.target.dataset?.return; if (id) returnLoan(id); };
 $('#form-lend').onsubmit = lend;
 $('#btn-close').onclick = () => $('#dlg-book').close();
 $('#btn-edit').onclick = () => {
-  $('#dlg-book').close(); document.querySelector('.tabs [data-view=add]').click();
+  $('#dlg-book').close(); editing = true; go('#adicionar');
   $('#lookup-status').textContent = 'Editando livro do acervo.'; fillForm(state.current);
 };
 $('#btn-delete').onclick = async () => {
@@ -707,7 +920,7 @@ $('#btn-delete').onclick = async () => {
     persist(); render(); $('#dlg-book').close(); toast('Livro excluído');
   } catch (e) { toast('⚠️ ' + e.message); }
 };
-$('#btn-config').onclick = openConfig;
+$('#btn-config').onclick = () => { $('#dlg-menu').close(); openConfig(); };
 $('#dlg-config').addEventListener('close', () => {
   if ($('#dlg-config').returnValue !== 'save') return;
   const f = $('#form-config');
@@ -716,5 +929,6 @@ $('#dlg-config').addEventListener('close', () => {
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+show();
 loadAll();
 if (!cfg().url) setTimeout(openConfig, 300);
