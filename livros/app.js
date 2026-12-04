@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v30 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v31 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -861,6 +861,14 @@ function render() {
   $('#filter-count').textContent = nf; $('#filter-count').classList.toggle('hidden', !nf);
   const shown = collapseWorks(list);
   $('#list-count').textContent = `${shown.length} de ${collapseWorks(L).length} livros`;
+  const grp = $('#f-group').value;
+  if (grp) {
+    const groups = new Map();
+    for (const b of shown) { const k = String(b[grp] || '').trim(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
+    const keys = [...groups.keys()].sort((a, b) => !a - !b || a.localeCompare(b, 'pt-BR', { numeric: true }));
+    $('#book-list').innerHTML = keys.map(k => `<h3 class="grp"><span>${esc(k || 'Sem informação')}</span><small>${groups.get(k).length}</small></h3>` +
+      groups.get(k).map(b => bookCard(b)).join('')).join('');
+  } else
   $('#book-list').innerHTML = shown.map(b => bookCard(b)).join('');
   listShown = shown;
   if (selecting) markSelection();
@@ -1432,10 +1440,10 @@ $('#btn-cancel').onclick = () => isEdit() ? go('#catalogo') : resetAdd();
 $('#search').oninput = render;
 const saveFilters = () => {
   const fs = filterState();
-  for (const id of ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort', 'f-recent']) fs[id] = $('#' + id).value;
+  for (const id of ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort', 'f-recent', 'f-group']) fs[id] = $('#' + id).value;
   localStorage.setItem('livros.filtros', JSON.stringify(fs)); render();
 };
-['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort', 'f-recent'].forEach(id => $('#' + id).onchange = saveFilters);
+['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort', 'f-recent', 'f-group'].forEach(id => $('#' + id).onchange = saveFilters);
 $('#f-dir').onclick = () => { const fs = filterState(); fs.dir = fs.dir === 'desc' ? 'asc' : 'desc'; localStorage.setItem('livros.filtros', JSON.stringify(fs)); render(); };
 $('#f-clear').onclick = () => {
   ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-recent'].forEach(id => $('#' + id).value = ''); saveFilters();
