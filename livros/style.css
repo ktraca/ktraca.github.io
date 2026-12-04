@@ -291,3 +291,7 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(
 #dlg-book-body.slide-r { animation: volR .28s ease; }
 @keyframes volL { from { transform: translateX(40px); opacity: .3; } to { transform: none; opacity: 1; } }
 @keyframes volR { from { transform: translateX(-40px); opacity: .3; } to { transform: none; opacity: 1; } }
+
+.row .num { width: 96px; flex: none; }
+.copy-ask { display: block; padding: 12px 14px; border-radius: 12px; background: var(--card); box-shadow: var(--shadow); color: var(--ink); }
+.copy-ask .row { margin-top: 10px; }
