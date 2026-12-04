@@ -84,7 +84,18 @@ h2 { font-size: 1.35rem; }
 .circle img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .circle.has-logo { background: #fff !important; }
 .circle img.logo { object-fit: contain; padding: 14%; }
-.circle.big { width: 92px; height: 92px; font-size: 1.8rem; margin: 0; }
+.circle.big { width: 92px; height: 92px; flex: none; aspect-ratio: 1; font-size: 1.8rem; margin: 0; padding: 0; border: 0; cursor: pointer; position: relative; }
+#shelf-pic::after { content: "✎"; position: absolute; right: 2px; bottom: 2px; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font: 600 .85rem var(--serif); background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow); }
+#shelf-pic { overflow: visible; }
+#shelf-pic > img { border-radius: 50%; overflow: hidden; }
+.img-search { margin: 10px 0; gap: 8px; }
+.img-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px 0 14px; min-height: 60px; }
+.img-grid > p { grid-column: 1 / -1; }
+.img-opt { aspect-ratio: 1; padding: 0; border: 1px solid var(--line); border-radius: 50%; overflow: hidden; background: #fff; cursor: pointer; }
+.img-opt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.img-grid.contain .img-opt img { object-fit: contain; padding: 12%; }
+button.link { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 8px 0; cursor: pointer; }
 .person span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .78rem; line-height: 1.2; }
 .person small { display: block; color: var(--muted); font-size: .7rem; }
 .shelf-head { display: flex; gap: 16px; align-items: center; margin: 6px 0 18px; }
