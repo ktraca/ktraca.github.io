@@ -174,13 +174,34 @@ fieldset.readers legend { color: var(--muted); font-size: .85rem; padding: 0 4px
 dialog { border: none; border-radius: 18px; padding: 18px; width: min(560px, 94vw); background: var(--bg); color: var(--ink);
          max-height: 90vh; overflow: auto; }
 dialog::backdrop { background: rgba(30, 22, 10, .45); }
-#dlg-book .head { display: flex; gap: 14px; margin-bottom: 10px; }
-#dlg-book img.cover, #dlg-book .cv { width: 104px; flex: none; }
-#dlg-book .cv { aspect-ratio: 2/3; border-radius: 6px; overflow: hidden; background: var(--accent-2); align-self: flex-start; }
-#dlg-book .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
-#dlg-book h3 { font-size: 1.3rem; line-height: 1.2; }
-#dlg-book .reading { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+#dlg-book { padding: 10px 18px 20px; }
+.dlg-top { position: sticky; top: -10px; z-index: 2; display: flex; align-items: center; gap: 0; margin: -10px -18px 6px; padding: 4px 8px 4px 18px; background: var(--bg); }
+.dlg-top #dlg-isbn { flex: 1; letter-spacing: .03em; }
+.dlg-top #btn-delete { color: var(--danger); }
+.flip { display: block; width: min(100%, 56vh * 2 / 3); margin: 4px auto 16px; padding: 0; border: 0; background: none; perspective: 1400px; cursor: pointer; min-height: 0; border-radius: 10px; }
+.flip-in { position: relative; aspect-ratio: 2/3; transition: transform .6s cubic-bezier(.3,.7,.2,1); transform-style: preserve-3d; }
+.flip.flipped .flip-in { transform: rotateY(180deg); }
+.face { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+        box-shadow: 0 10px 28px rgba(40, 28, 10, .28); background: var(--accent-2); }
+.face.front img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.face.front .ph-cover { font-size: 1.6rem; padding: 22px; }
+.face.back { transform: rotateY(180deg); background: var(--card); padding: 18px 18px 40px; overflow-y: auto; text-align: left; font-size: .95rem; line-height: 1.5; color: var(--ink); }
+.face.back h4 { font: 600 1.1rem var(--display); margin: 0 0 8px; }
+.face.back p { margin: 0 0 10px; }
+.flip-hint { position: absolute; right: 10px; bottom: 10px; font: .75rem var(--serif); padding: 4px 10px; border-radius: 99px;
+             background: rgba(30, 24, 16, .72); color: #f6efe0; }
+.face.back .flip-hint { position: sticky; float: right; bottom: -28px; margin-top: 6px; }
+#dlg-book h3 { font-size: 1.45rem; line-height: 1.2; }
+#dlg-book .by { margin-top: 4px; font-size: 1.02rem; }
+#dlg-book .by a { text-decoration-color: var(--line); }
+#dlg-book .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+#dlg-book .acts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 16px; }
+#dlg-book .acts button { padding: 8px 2px; font-size: .86rem; min-height: 46px; background: var(--card); }
+#dlg-book .acts button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#lend-panel { margin-top: 6px; }
+#loan-info .card p { margin: 0 0 6px; }
 #dlg-book p { margin: 8px 0; }
+@media (prefers-reduced-motion: reduce) { .flip-in { transition: none; } }
 dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(300px, 82vw); border-radius: 18px 0 0 18px; padding: 24px 14px; }
 .drawer nav { display: flex; flex-direction: column; gap: 2px; margin-top: env(safe-area-inset-top); }
 .drawer a, .drawer button { display: flex; align-items: center; gap: 14px; padding: 12px 10px; border-radius: 10px; text-decoration: none;

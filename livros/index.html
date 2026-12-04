@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=10" defer></script>
+  <script src="app.js?v=12" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -30,6 +30,9 @@
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 7V4.5h4V7M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19H5v-4z"/><path d="M13.5 6.5l4 4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></symbol>
   </svg>
 
@@ -200,12 +203,20 @@
       <button id="btn-config"><svg><use href="#i-gear"/></svg>Configurações</button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small">Meus Livros <span id="ver">v10</span></p>
+    <p class="muted small">Meus Livros <span id="ver">v12</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
-  <dialog id="dlg-book">
+  <dialog id="dlg-book" aria-label="Livro">
+    <div class="dlg-top">
+      <span id="dlg-isbn" class="muted small"></span>
+      <button id="btn-delete" class="ic" aria-label="Excluir livro"><svg><use href="#i-trash"/></svg></button>
+      <button id="btn-edit" class="ic" aria-label="Editar livro"><svg><use href="#i-edit"/></svg></button>
+      <button id="btn-close" class="ic" aria-label="Fechar"><svg><use href="#i-x"/></svg></button>
+    </div>
     <div id="dlg-book-body"></div>
+    <div id="lend-panel" class="hidden">
+    <div id="loan-info"></div>
     <form id="form-lend" class="card">
       <h3>Emprestar</h3>
       <label>Para quem <input name="pessoa" required></label>
@@ -216,10 +227,6 @@
       </div>
       <button type="submit" class="primary">Registrar empréstimo</button>
     </form>
-    <div class="row">
-      <button id="btn-edit">Editar</button>
-      <button id="btn-delete" class="danger">Excluir</button>
-      <button id="btn-close" class="grow">Fechar</button>
     </div>
   </dialog>
 
