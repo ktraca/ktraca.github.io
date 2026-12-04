@@ -230,41 +230,45 @@ async function lookup(isbn) {
 /* ---------- Leitores ---------- */
 const myName = () => (cfg().nome || 'Alfredo').trim();
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-// "Alfredo (2026-11-20); Maria; Ana (lendo 2026-12-01)" <-> [{nome, data, lendo}]
+// "Alfredo (2026-11-20); Maria; Ana (lendo 2026-12-01); Bia (quero ler)" <-> [{nome, data, lendo, quero}]
 function parseReaders(txt) {
   return String(txt || '').split(';').map(x => x.trim()).filter(Boolean).map(x => {
-    const m = x.match(/^(.*?)\s*(?:\((lendo)?\s*(\d{4}-\d{2}-\d{2})?\))?$/i);
-    return { nome: (m ? m[1] : x).trim(), data: m && m[3] || '', lendo: !!(m && m[2]) };
+    const m = x.match(/^(.*?)\s*(?:\((lendo|quero ler)?\s*(\d{4}-\d{2}-\d{2})?\))?$/i);
+    const st = (m && m[2] || '').toLowerCase();
+    return { nome: (m ? m[1] : x).trim(), data: m && m[3] || '', lendo: st === 'lendo', quero: st === 'quero ler' };
   });
 }
 const formatReaders = list => list.filter(r => r.nome).map(r =>
-  r.lendo ? `${r.nome} (lendo${r.data ? ' ' + r.data : ''})` : r.data ? `${r.nome} (${r.data})` : r.nome).join('; ');
+  r.lendo || r.quero ? `${r.nome} (${r.lendo ? 'lendo' : 'quero ler'}${r.data ? ' ' + r.data : ''})` : r.data ? `${r.nome} (${r.data})` : r.nome).join('; ');
 const myEntry = b => parseReaders(b.leituras).find(r => norm(r.nome) === norm(myName()));
-const readByMe = b => { const r = myEntry(b); return !!r && !r.lendo; };
+const readByMe = b => { const r = myEntry(b); return !!r && !r.lendo && !r.quero; };
 const readingByMe = b => !!myEntry(b)?.lendo;
+const wantByMe = b => !!myEntry(b)?.quero;
 const myReadDate = b => (myEntry(b) || {}).data;
 
 function addReaderRow(r = { nome: '', data: '' }) {
   const div = document.createElement('div'); div.className = 'reader-row';
   if (r.lendo) div.dataset.lendo = '1';
+  if (r.quero) div.dataset.quero = '1';
   div.innerHTML = `<input type="text" placeholder="Nome" list="dl-leitor" value="${esc(r.nome)}">
-    <input type="date" value="${esc(r.data)}" aria-label="${r.lendo ? 'Começou em' : 'Leu em'}">${r.lendo ? '<span class="tag">lendo</span>' : ''}<button type="button" aria-label="Remover">✕</button>`;
+    <input type="date" value="${esc(r.data)}" aria-label="${r.lendo ? 'Começou em' : r.quero ? 'Anotado em' : 'Leu em'}">${r.lendo ? '<span class="tag">lendo</span>' : r.quero ? '<span class="tag">quero ler</span>' : ''}<button type="button" aria-label="Remover">✕</button>`;
   div.querySelector('button').onclick = () => div.remove();
   $('#readers').appendChild(div);
   return div;
 }
 function readersFromForm() {
   return [...document.querySelectorAll('#readers .reader-row')].map(d => ({
-    nome: d.querySelector('[type=text]').value.trim(), data: d.querySelector('[type=date]').value, lendo: !!d.dataset.lendo }));
+    nome: d.querySelector('[type=text]').value.trim(), data: d.querySelector('[type=date]').value, lendo: !!d.dataset.lendo, quero: !!d.dataset.quero }));
 }
-function setMyRow(lendo) {
+function setMyRow(lendo, quero = false) {
   const rows = [...document.querySelectorAll('#readers .reader-row')];
   const mine = rows.find(d => norm(d.querySelector('[type=text]').value) === norm(myName()));
   if (mine) mine.remove();
-  addReaderRow({ nome: myName(), data: today(), lendo });
+  addReaderRow({ nome: myName(), data: today(), lendo, quero });
 }
 const iRead = () => setMyRow(false);
 const iReading = () => setMyRow(true);
+const iWant = () => setMyRow(false, true);
 
 function fillDatalists() {
   const uniq = arr => [...new Set(arr.map(x => String(x || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -347,7 +351,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v9 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v10 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -569,6 +573,7 @@ function bookCard(b, opts = {}) {
   const tags = [];
   if (opts.tags !== false) {
     if (readingByMe(b)) tags.push('<span class="tag">Lendo</span>');
+    if (wantByMe(b)) tags.push('<span class="tag">Quero ler</span>');
     if (l) tags.push(`<span class="tag ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)}</span>`);
   }
   return `<article class="bk" data-isbn="${esc(b.isbn)}" tabindex="0">
@@ -590,7 +595,9 @@ function fillSelect(sel, values, label) {
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
 }
 
+const SHELVES = { lendo: 'Lendo', quero: 'Quero ler', lidos: 'Já li' };
 let homeShelf = localStorage.getItem('livros.home') || 'lendo';
+if (!SHELVES[homeShelf]) homeShelf = 'lendo';
 function groups(keyFn) {
   const m = new Map();
   for (const b of state.livros) for (const name of keyFn(b)) {
@@ -606,16 +613,18 @@ const genreGroups = () => groups(b => b.genero ? [String(b.genero).trim()] : [])
 function renderHome() {
   const L = state.livros;
   const reading = L.filter(readingByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
+  const want = L.filter(wantByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
   const read = L.filter(readByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
   document.querySelectorAll('.seg [data-shelf]').forEach(t => {
     const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
-    const n = t.dataset.shelf === 'lendo' ? reading.length : read.length;
-    t.innerHTML = `${t.dataset.shelf === 'lendo' ? 'Lendo' : 'Já li'}<span class="count">${n || ''}</span>`;
+    const sh = SHELVES[t.dataset.shelf], n = { lendo: reading, quero: want, lidos: read }[t.dataset.shelf].length;
+    t.innerHTML = `${sh}<span class="count">${n || ''}</span>`;
   });
-  const list = homeShelf === 'lendo' ? reading : read;
+  const list = { lendo: reading, quero: want, lidos: read }[homeShelf] || reading;
   $('#home-books').innerHTML = list.length ? list.map(b => bookCard(b, { tags: false })).join('')
     : `<p class="empty">${!L.length ? 'Seu catálogo está vazio. Toque no + para adicionar o primeiro livro.'
       : homeShelf === 'lendo' ? 'Nenhum livro em leitura. Abra um livro e toque em "Estou lendo".'
+      : homeShelf === 'quero' ? 'Sua lista de leitura está vazia. Abra um livro e toque em "Quero ler".'
       : 'Nenhum livro marcado como lido ainda.'}</p>`;
   const A = authorGroups(), G = genreGroups();
   $('#n-autores').textContent = A.length ? A.length : '';
@@ -675,7 +684,7 @@ function render() {
       (!q || norm([b.titulo, b.subtitulo, b.autores, authorsOf(b).join(' '), b.editora, b.isbn, b.assuntos, b.genero, b.localizacao, b.dono, b.leituras].join(' ')).includes(q)) &&
       (!fa || (fa === '__vazio' ? !splitAuthors(b.autores).length : splitAuthors(b.autores).includes(fa))) &&
       match(b.genero, fg) && match(b.localizacao, fl) && match(b.dono, fd) &&
-      (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
+      (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'quero' && wantByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
               (st === 'emprestado' && openLoan(b.isbn)) || (st === 'disponivel' && !openLoan(b.isbn))))
     .sort((a, b) => {
       const va = String(a[sortBy] || ''), vb = String(b[sortBy] || '');
@@ -784,8 +793,9 @@ function openBook(isbn) {
     <div class="reading">${readingByMe(b)
       ? `<span class="badge">Lendo desde ${fmtDate(myReadDate(b)) || '—'}</span><button type="button" data-mark="lido" class="small primary">Terminei de ler</button><button type="button" data-mark="nada" class="small">Parar de ler</button>`
       : readByMe(b) ? `<span class="badge read">Você leu${myReadDate(b) ? ' em ' + fmtDate(myReadDate(b)) : ''}</span><button type="button" data-mark="lendo" class="small">Ler de novo</button>`
-      : `<button type="button" data-mark="lendo" class="small primary">Estou lendo</button><button type="button" data-mark="lido" class="small">Já li</button>`}</div>
-    ${others.length ? `<p class="muted">Também leram: ${others.map(r => esc(r.nome) + (r.lendo ? ' (lendo)' : r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>` : ''}
+      : wantByMe(b) ? `<span class="badge">Na sua lista desde ${fmtDate(myReadDate(b)) || '—'}</span><button type="button" data-mark="lendo" class="small primary">Comecei a ler</button><button type="button" data-mark="lido" class="small">Já li</button><button type="button" data-mark="nada" class="small">Tirar da lista</button>`
+      : `<button type="button" data-mark="lendo" class="small primary">Estou lendo</button><button type="button" data-mark="quero" class="small">Quero ler</button><button type="button" data-mark="lido" class="small">Já li</button>`}</div>
+    ${others.length ? `<p class="muted">Também leram: ${others.map(r => esc(r.nome) + (r.lendo ? ' (lendo)' : r.quero ? ' (quer ler)' : r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>` : ''}
     ${b.sinopse ? `<p>${esc(b.sinopse)}</p>` : ''}
     ${l ? `<p class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)} desde ${fmtDate(l.data_emprestimo)}</p>` : ''}
     ${hist.length ? `<p class="muted">Histórico: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>` : ''}`;
@@ -794,14 +804,14 @@ function openBook(isbn) {
   if (!$('#dlg-book').open) $('#dlg-book').showModal();
 }
 
-// estado: 'lendo' | 'lido' | 'nada'
+// estado: 'lendo' | 'quero' | 'lido' | 'nada'
 async function markMine(b, estado) {
   const readers = parseReaders(b.leituras).filter(r => norm(r.nome) !== norm(myName()));
-  if (estado !== 'nada') readers.push({ nome: myName(), data: today(), lendo: estado === 'lendo' });
+  if (estado !== 'nada') readers.push({ nome: myName(), data: today(), lendo: estado === 'lendo', quero: estado === 'quero' });
   try {
     const saved = await api('saveBook', { book: { ...b, leituras: formatReaders(readers) } });
     Object.assign(b, saved); persist(); render(); openBook(b.isbn);
-    toast(estado === 'lendo' ? 'Boa leitura!' : estado === 'lido' ? 'Marcado como lido' : 'Leitura removida');
+    toast(estado === 'lendo' ? 'Boa leitura!' : estado === 'quero' ? 'Anotado na sua lista' : estado === 'lido' ? 'Marcado como lido' : 'Leitura removida');
   } catch (e) { toast('⚠️ ' + e.message); }
 }
 
@@ -902,6 +912,7 @@ $('#f-clear').onclick = () => {
 };
 $('#btn-i-read').onclick = iRead;
 $('#btn-i-reading').onclick = iReading;
+$('#btn-i-want').onclick = iWant;
 $('#btn-add-reader').onclick = () => addReaderRow().querySelector('input').focus();
 $('#show-returned').onchange = render;
 $('#loan-list').onclick = e => { const id = e.target.dataset?.return; if (id) returnLoan(id); };
