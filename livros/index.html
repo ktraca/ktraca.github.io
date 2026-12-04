@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1e1b17" media="(prefers-color-scheme: dark)">
+  <script>try { const t = localStorage.getItem('livros.tema'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <title>Meus Livros</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -12,14 +13,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=14" defer></script>
+  <script src="app.js?v=15" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-books" viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="m16 5 3.6-.9 3 15.5-3.6.9z" transform="translate(-1.5 .3)"/></symbol>
     <symbol id="i-loan" viewBox="0 0 24 24"><path d="M4 9h13l-3-3M20 15H7l3 3"/></symbol>
@@ -56,6 +59,8 @@
       </div>
       <div class="sec-head"><h2>Autores</h2><span id="n-autores" class="muted"></span></div>
       <div id="home-authors" class="circles"></div>
+      <div class="sec-head"><h2>Editoras</h2><span id="n-editoras" class="muted"></span></div>
+      <div id="home-publishers" class="circles"></div>
       <div class="sec-head"><h2>Gêneros</h2><span id="n-generos" class="muted"></span></div>
       <div id="home-genres" class="circles"></div>
     </section>
@@ -205,9 +210,10 @@
       <a href="#emprestimos"><svg><use href="#i-loan"/></svg>Empréstimos</a>
       <a href="#adicionar"><svg><use href="#i-plus"/></svg>Adicionar livro</a>
       <button id="btn-config"><svg><use href="#i-gear"/></svg>Configurações</button>
+      <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small">Meus Livros <span id="ver">v14</span></p>
+    <p class="muted small">Meus Livros <span id="ver">v15</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
