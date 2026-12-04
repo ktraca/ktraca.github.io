@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=22" defer></script>
+  <script src="app.js?v=23" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -53,9 +53,14 @@
         <button role="tab" data-shelf="lidos">Já li</button>
         <button role="tab" data-shelf="lendo" class="active">Lendo</button>
         <button role="tab" data-shelf="quero">Quero ler</button>
+        <button role="tab" data-shelf="emprestimos">Empréstimos</button>
       </div>
       <div id="home-pager" class="pager" aria-live="polite">
         <div class="page" data-page="lidos"></div><div class="page" data-page="lendo"></div><div class="page" data-page="quero"></div>
+        <div class="page" data-page="emprestimos">
+          <label class="inline"><input type="checkbox" id="show-returned"> Mostrar devolvidos</label>
+          <ul id="loan-list" class="loans"></ul>
+        </div>
       </div>
       <div class="sec-head"><h2>Autores</h2><span id="n-autores" class="muted"></span></div>
       <div id="home-authors" class="circles"></div>
@@ -109,12 +114,6 @@
       </details>
       <p id="list-count" class="muted"></p>
       <div id="book-list" class="grid"></div>
-    </section>
-
-    <!-- EMPRÉSTIMOS -->
-    <section id="view-loans" class="view">
-      <label class="inline"><input type="checkbox" id="show-returned"> Mostrar devolvidos</label>
-      <ul id="loan-list" class="loans"></ul>
     </section>
 
     <!-- ADICIONAR -->
@@ -197,9 +196,9 @@
   </main>
 
   <nav class="bottom" aria-label="Navegação">
-    <a href="#catalogo" data-nav="list"><svg><use href="#i-books"/></svg><span>Catálogo</span></a>
+    <a href="#inicio" data-nav="home"><svg><use href="#i-home"/></svg><span>Início</span></a>
     <a href="#adicionar" class="fab" aria-label="Adicionar livro"><svg><use href="#i-plus"/></svg></a>
-    <a href="#emprestimos" data-nav="loans"><svg><use href="#i-loan"/></svg><span>Empréstimos</span></a>
+    <a href="#catalogo" data-nav="list"><svg><use href="#i-books"/></svg><span>Catálogo</span></a>
   </nav>
 
   <!-- Menu -->
@@ -213,7 +212,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small">Meus Livros <span id="ver">v22</span></p>
+    <p class="muted small">Meus Livros <span id="ver">v23</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->

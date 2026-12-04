@@ -352,7 +352,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v22 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v23 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -596,7 +596,7 @@ function fillSelect(sel, values, label) {
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
 }
 
-const SHELVES = { lidos: 'Já li', lendo: 'Lendo', quero: 'Quero ler' };
+const SHELVES = { lidos: 'Já li', lendo: 'Lendo', quero: 'Quero ler', emprestimos: 'Empréstimos' };
 let homeShelf = localStorage.getItem('livros.home') || 'lendo';
 const HOME_MAX = 6;
 function setShelf(k) {
@@ -636,7 +636,7 @@ function renderHome() {
   const read = L.filter(readByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
   document.querySelectorAll('.seg [data-shelf]').forEach(t => {
     const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
-    const sh = SHELVES[t.dataset.shelf], n = { lendo: reading, quero: want, lidos: read }[t.dataset.shelf].length;
+    const sh = SHELVES[t.dataset.shelf], n = { lendo: reading, quero: want, lidos: read, emprestimos: state.emprestimos.filter(l => !l.data_devolucao) }[t.dataset.shelf].length;
     t.innerHTML = `${sh}<span class="count">${n || ''}</span>`;
   });
   const lists = { lendo: reading, quero: want, lidos: read };
@@ -644,6 +644,7 @@ function renderHome() {
     quero: 'Sua lista de leitura está vazia. Abra um livro e toque em "Quero ler".', lidos: 'Nenhum livro marcado como lido ainda.' };
   document.querySelectorAll('#home-pager [data-page]').forEach(pg => {
     const k = pg.dataset.page, list = lists[k];
+    if (!list) return;
     pg.innerHTML = list.length
       ? `<div class="grid3">${list.slice(0, HOME_MAX).map(b => bookCard(b, { tags: false })).join('')}</div>` +
         (list.length > HOME_MAX ? `<button type="button" class="see-all" data-all="${k}">Ver todos os ${list.length}</button>` : '')
@@ -1071,7 +1072,8 @@ function route() {
   const m = h.match(/^(autor|genero|editora)\/(.+)$/);
   if (m) return { view: 'shelf', kind: m[1], name: m[2] };
   if (h === 'editar') return { view: 'add', edit: true };
-  return { view: { catalogo: 'list', emprestimos: 'loans', adicionar: 'add' }[h] || 'home' };
+  if (h === 'emprestimos') return { view: 'home', shelf: 'emprestimos' };
+  return { view: { catalogo: 'list', adicionar: 'add' }[h] || 'home' };
 }
 let editing = false;
 function show() {
@@ -1089,6 +1091,7 @@ function show() {
   for (const d of ['#dlg-menu', '#dlg-book']) if ($(d).open) $(d).close();
   if (r.view !== 'add') { stopScan(); editing = false; }
   if (r.view === 'shelf') renderShelf();
+  if (r.shelf) setShelf(r.shelf);
   if (r.view === 'home') syncPager(false);
   if (r.view === 'add' && !r.edit && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
   editing = false;
