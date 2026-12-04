@@ -230,14 +230,14 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(
          align-items: flex-start; transition: height .25s ease; overscroll-behavior-x: contain; }
 .pager::-webkit-scrollbar { display: none; }
 .page { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; padding: 4px 18px 12px; }
-.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; }
-.grid3 .bk { padding: 6px 6px 10px; }
-.grid3 .bk .cv { margin-bottom: 7px; }
-.grid3 .bk .t { font-size: .88rem; }
-.grid3 .bk .a { font-size: .76rem; }
-.grid3 .bk .e, .grid3 .bk .y { font-size: .7rem; }
-.grid3 .bk .ok { width: 22px; height: 22px; right: 6px; bottom: 8px; }
-.grid3 .ph-cover { font-size: .78rem; padding: 7px; }
+.grid3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; }
+.grid3 .bk { padding: 8px 8px 12px; }
+.grid3 .bk .cv { margin-bottom: 9px; }
+.grid3 .bk .t { font-size: 1.02rem; }
+.grid3 .bk .a { font-size: .88rem; }
+.grid3 .bk .e, .grid3 .bk .y { font-size: .8rem; }
+.grid3 .bk .ok { width: 26px; height: 26px; right: 8px; bottom: 10px; }
+.grid3 .ph-cover { font-size: .95rem; padding: 10px; }
 .see-all { display: block; margin: 14px auto 0; background: none; border: 1px solid var(--line); border-radius: 99px; padding: 8px 18px; min-height: 40px; font-size: .9rem; }
 @media (prefers-reduced-motion: reduce) { .pager { transition: none; } }
 

@@ -351,7 +351,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v16 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v17 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -595,7 +595,7 @@ function fillSelect(sel, values, label) {
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
 }
 
-const SHELVES = { lendo: 'Lendo', quero: 'Quero ler', lidos: 'Já li' };
+const SHELVES = { lidos: 'Já li', lendo: 'Lendo', quero: 'Quero ler' };
 let homeShelf = localStorage.getItem('livros.home') || 'lendo';
 const HOME_MAX = 6;
 function setShelf(k) {
