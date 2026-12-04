@@ -31,8 +31,11 @@ Se você apagar uma das abas, o script cria de novo no próximo uso.
 
 ## 2. Usar o app
 
+Na tela inicial ficam os livros que você está lendo e os que já leu, os autores (com foto da Wikipedia ou do Open Library) e os gêneros. Para marcar um livro como "Estou lendo", abra o livro e toque no botão. Isso fica gravado na coluna leituras como `Nome (lendo AAAA-MM-DD)`.
+
+
 1. Abra https://ktraca.github.io/livros/ no celular.
-2. Toque em ⚙️ e cole a URL do App da Web e a chave (TOKEN).
+2. Abra o menu ☰ › Configurações e cole a URL do App da Web e a chave (TOKEN).
 3. Para instalar, use "Adicionar à tela inicial" no menu do navegador.
 
 ## Colunas da planilha
