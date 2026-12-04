@@ -179,6 +179,16 @@ ul { list-style: none; padding: 0; margin: 0; }
 .isbn-row input { border: 0; background: none; margin: 0; font-size: 1.05rem; letter-spacing: .03em; }
 .isbn-row input:focus-visible { outline: none; }
 .isbn-row:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
+#form-title { margin-top: 10px; }
+.title-results { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.title-results .tr { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 10px; border: 0; border-radius: 12px;
+  background: var(--card); box-shadow: var(--shadow); color: var(--ink); font: inherit; cursor: pointer; }
+.title-results .tr .cv { width: 46px; aspect-ratio: 2/3; flex: none; border-radius: 3px; overflow: hidden; background: var(--accent-2); }
+.title-results .tr .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.title-results .tr b { display: block; font-size: .95rem; line-height: 1.2; }
+.title-results .tr span > span { display: block; font-size: .82rem; }
+.title-results .tr small { display: block; font-size: .74rem; color: var(--muted); }
+.title-results .tr .isbn { letter-spacing: .02em; }
 .ic-btn { background: none; border: 0; width: 48px; height: 48px; padding: 0; display: grid; place-items: center; color: var(--ink); }
 #lookup-status { min-height: 1.4em; }
 .book-head { display: flex; gap: 12px; }

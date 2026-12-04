@@ -309,6 +309,46 @@ async function handleIsbn(raw) {
   fillForm(await lookup(isbn));
 }
 
+/* ---------- Busca por título (Google Books e Open Library) ---------- */
+const isbn13Of = ids => { const x = (ids || []).map(i => String(i.identifier || i).replace(/[^0-9X]/gi, ''));
+  return x.find(i => i.length === 13) || x.map(i => i.length === 10 ? normalizeIsbn(i) : null).find(Boolean) || ''; };
+async function searchTitle(q) {
+  const enc = encodeURIComponent(q), out = [];
+  const add = r => { if (r.isbn && !out.some(o => o.isbn === r.isbn)) out.push(r); };
+  const [g, o] = await Promise.all([
+    getJson(`https://www.googleapis.com/books/v1/volumes?q=${enc}&maxResults=20&printType=books`),
+    getJson(`https://openlibrary.org/search.json?q=${enc}&limit=10&fields=title,author_name,publisher,first_publish_year,isbn,cover_i`)
+  ]);
+  for (const it of g?.items || []) {
+    const v = it.volumeInfo || {};
+    add({ isbn: isbn13Of(v.industryIdentifiers), titulo: v.title, autores: (v.authors || []).join(', '),
+      editora: v.publisher || '', ano: (v.publishedDate || '').slice(0, 4),
+      capa: (v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail || '').replace(/^http:/, 'https:') });
+  }
+  for (const d of o?.docs || []) {
+    const isbns = (d.isbn || []).filter(i => /^97[89]\d{10}$/.test(i));
+    isbns.sort((a, b) => (/^97865|^97885/.test(b) ? 1 : 0) - (/^97865|^97885/.test(a) ? 1 : 0));
+    for (const i of isbns.slice(0, 3)) add({ isbn: i, titulo: d.title, autores: (d.author_name || []).join(', '),
+      editora: (d.publisher || [])[0] || '', ano: d.first_publish_year || '',
+      capa: `https://covers.openlibrary.org/b/isbn/${i}-S.jpg?default=false` });
+  }
+  return out;
+}
+async function runTitleSearch() {
+  const q = $('#title-input').value.trim(), box = $('#title-results');
+  if (q.length < 2) { box.innerHTML = ''; return; }
+  box.innerHTML = '<p class="muted">Buscando…</p>';
+  const res = await searchTitle(q);
+  if ($('#title-input').value.trim() !== q) return;
+  box.innerHTML = res.length ? `<p class="muted small">${res.length} edições encontradas. Toque na que você tem:</p>` + res.map(r => {
+    const have = state.livros.some(b => b.isbn === r.isbn);
+    return `<button type="button" class="tr" data-isbn="${esc(r.isbn)}">
+      <span class="cv">${r.capa ? `<img src="${esc(r.capa)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>
+      <span class="grow"><b>${esc(r.titulo || '')}</b><span>${esc(r.autores || '')}</span>
+      <small>${esc([r.editora, r.ano].filter(Boolean).join(' · '))}</small><small class="isbn">ISBN ${esc(r.isbn)}${have ? ' · já no acervo' : ''}</small></span></button>`;
+  }).join('') : '<p class="muted">Nada encontrado. Tente outro título ou inclua o autor.</p>';
+}
+
 /* ---------- Leitura do código de barras ---------- */
 // Caminho principal: câmera própria + BarcodeDetector nativo (Chrome/Android).
 // Reserva: biblioteca html5-qrcode (iPhone e navegadores sem BarcodeDetector).
@@ -352,7 +392,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v24 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v25 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -543,6 +583,7 @@ async function saveBook(ev) {
 function resetAdd() {
   $('#form-book').classList.add('hidden'); $('#form-book').reset();
   $('#isbn-input').value = ''; $('#lookup-status').textContent = '';
+  $('#title-input').value = ''; $('#title-results').innerHTML = '';
 }
 const persist = () => localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
 
@@ -1155,6 +1196,9 @@ $('#cover-options').onclick = e => {
   [...$('#cover-options').querySelectorAll('img')].forEach(i => i.classList.toggle('sel', i === e.target));
 };
 $('#form-isbn').onsubmit = e => { e.preventDefault(); handleIsbn($('#isbn-input').value); };
+$('#form-title').onsubmit = e => { e.preventDefault(); $('#title-input').blur(); runTitleSearch(); };
+$('#title-results').onclick = e => { const b = e.target.closest('[data-isbn]'); if (!b) return;
+  $('#title-results').innerHTML = ''; handleIsbn(b.dataset.isbn); };
 $('#form-book').onsubmit = saveBook;
 $('#btn-cancel').onclick = () => isEdit() ? go('#catalogo') : resetAdd();
 $('#search').oninput = render;
