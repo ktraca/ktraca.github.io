@@ -1,0 +1,934 @@
+'use strict';
+
+/* ---------- Estado e utilidades ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const state = { livros: [], emprestimos: [], current: null };
+const cfg = () => JSON.parse(localStorage.getItem('livros.cfg') || '{}');
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); // data local
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDate = d => d ? d.split('-').reverse().join('/') : '';
+const PLACEHOLDER = 'icon.svg';
+
+function toast(msg, ms = 2500) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* ---------- ISBN ---------- */
+function normalizeIsbn(raw) {
+  const s = String(raw || '').toUpperCase().replace(/[^0-9X]/g, '');
+  if (s.length === 13 && /^\d{13}$/.test(s) && isbn13Ok(s)) return s;
+  if (s.length === 10 && /^\d{9}[\dX]$/.test(s) && isbn10Ok(s)) {
+    const core = '978' + s.slice(0, 9);
+    return core + isbn13Check(core);
+  }
+  return null;
+}
+function isbn13Check(d12) {
+  const sum = [...d12].reduce((a, c, i) => a + +c * (i % 2 ? 3 : 1), 0);
+  return String((10 - sum % 10) % 10);
+}
+const isbn13Ok = s => isbn13Check(s.slice(0, 12)) === s[12];
+function isbn10Ok(s) {
+  const sum = [...s].reduce((a, c, i) => a + (c === 'X' ? 10 : +c) * (10 - i), 0);
+  return sum % 11 === 0;
+}
+
+/* ---------- Backend (Apps Script) ---------- */
+async function api(action, payload = {}) {
+  const { url, token } = cfg();
+  if (!url) { openConfig(); throw new Error('Configure o endereço da planilha'); }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // evita preflight CORS
+    body: JSON.stringify({ token, action, ...payload })
+  });
+  const json = await res.json();
+  if (!json.ok) throw new Error(json.error || 'Erro na planilha');
+  return json.data;
+}
+
+async function loadAll() {
+  const cached = localStorage.getItem('livros.cache');
+  if (cached) Object.assign(state, JSON.parse(cached));
+  render();
+  if (!cfg().url) return;
+  try {
+    const data = await api('list');
+    state.livros = data.livros; state.emprestimos = data.emprestimos;
+    if (data.livros.length && !('leituras' in data.livros[0]))
+      toast('⚠️ Atualize o script da planilha para salvar dono, gênero e leituras.', 6000);
+    localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
+    render();
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+
+/* ---------- Busca de dados do livro ---------- */
+async function getJson(url) {
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 10000);
+  try { const r = await fetch(url, { signal: ctrl.signal }); return r.ok ? await r.json() : null; }
+  catch { return null; } finally { clearTimeout(t); }
+}
+
+async function fromBrasilApi(isbn) {
+  const d = await getJson(`https://brasilapi.com.br/api/isbn/v1/${isbn}`);
+  if (!d || !d.title) return null;
+  return {
+    titulo: d.title, subtitulo: d.subtitle, autores: (d.authors || []).join('; '),
+    editora: d.publisher, ano: d.year, paginas: d.page_count,
+    assuntos: (d.subjects || []).join('; '), sinopse: d.synopsis, capa: d.cover_url,
+    fonte: 'BrasilAPI/' + (d.provider || '')
+  };
+}
+
+async function fromGoogle(isbn) {
+  const d = await getJson(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`);
+  const v = d?.items?.[0]?.volumeInfo; if (!v) return null;
+  const img = v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail;
+  return {
+    titulo: v.title, subtitulo: v.subtitle, autores: (v.authors || []).join('; '),
+    editora: v.publisher, ano: (v.publishedDate || '').slice(0, 4), paginas: v.pageCount,
+    assuntos: (v.categories || []).join('; '), sinopse: v.description,
+    capa: img ? img.replace('http://', 'https://').replace('&edge=curl', '') : '',
+    fonte: 'Google Books'
+  };
+}
+
+async function fromOpenLibrary(isbn) {
+  const d = await getJson(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`);
+  const v = d?.[`ISBN:${isbn}`]; if (!v) return null;
+  return {
+    titulo: v.title, subtitulo: v.subtitle, autores: (v.authors || []).map(a => a.name).join('; '),
+    editora: (v.publishers || []).map(p => p.name).join('; '),
+    ano: (v.publish_date || '').match(/\d{4}/)?.[0], paginas: v.number_of_pages,
+    assuntos: (v.subjects || []).slice(0, 5).map(s => s.name).join('; '),
+    capa: v.cover?.large || v.cover?.medium || '', fonte: 'Open Library'
+  };
+}
+
+function imageExists(url) {
+  return new Promise(res => {
+    if (!url) return res(false);
+    const i = new Image();
+    i.onload = () => res(i.naturalWidth > 10); i.onerror = () => res(false); i.src = url;
+  });
+}
+
+function isbn10From13(i13) {
+  if (!/^978\d{10}$/.test(i13)) return null;
+  const core = i13.slice(3, 12);
+  const sum = [...core].reduce((a, c, i) => a + +c * (10 - i), 0);
+  const chk = (11 - sum % 11) % 11;
+  return core + (chk === 10 ? 'X' : String(chk));
+}
+const amazonCover = i13 => { const i10 = isbn10From13(i13); return i10 ? `https://m.media-amazon.com/images/P/${i10}.01._SCLZZZZZZZ_.jpg` : null; };
+const firstAuthor = a => (a || '').split(/[;,]/)[0].trim();
+
+// Junta capas de várias fontes e devolve só as que carregam de verdade.
+async function findCovers(book, extra = []) {
+  const isbn = book.isbn;
+  const cand = [book.capa, ...extra,
+    `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`,
+    amazonCover(isbn)];
+  if (book.titulo) {
+    const q = encodeURIComponent(`${book.titulo} ${firstAuthor(book.autores)}`.trim());
+    const [ol, gb] = await Promise.all([
+      getJson(`https://openlibrary.org/search.json?q=${q}&fields=title,cover_i,isbn&limit=6`),
+      getJson(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=6`)
+    ]);
+    for (const d of ol?.docs || []) {
+      if (d.cover_i) cand.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`);
+      for (const i of (d.isbn || []).filter(x => x.length === 13).slice(0, 3)) cand.push(amazonCover(i));
+    }
+    for (const it of gb?.items || []) {
+      const img = it.volumeInfo?.imageLinks?.thumbnail;
+      if (img) cand.push(img.replace('http://', 'https://').replace('&edge=curl', ''));
+    }
+  }
+  const uniq = [...new Set(cand.filter(Boolean))].slice(0, 16);
+  const ok = await Promise.all(uniq.map(imageExists));
+  return uniq.filter((_, i) => ok[i]);
+}
+
+function showCoverOptions(covers) {
+  const box = $('#cover-options');
+  box.innerHTML = covers.length > 1
+    ? '<p class="muted">Outras capas encontradas (toque para escolher):</p>' +
+      covers.map(u => `<img src="${esc(u)}" data-url="${esc(u)}" alt="">`).join('')
+    : '';
+}
+
+async function searchCovers() {
+  const f = $('#form-book');
+  const book = { isbn: f.elements.isbn.value, titulo: f.elements.titulo.value, autores: f.elements.autores.value, capa: f.elements.capa.value };
+  $('#lookup-status').textContent = 'Procurando capa em várias fontes…';
+  const covers = await findCovers(book);
+  showCoverOptions(covers.length === 1 && covers[0] !== book.capa ? [book.capa, ...covers].filter(Boolean) : covers);
+  if (!book.capa && covers[0]) { f.elements.capa.value = covers[0]; $('#cover-preview').src = covers[0]; }
+  $('#lookup-status').textContent = covers.length
+    ? `${covers.length} capa(s) encontrada(s).` + (covers.length > 1 ? ' Escolha abaixo e salve.' : ' Confira e salve.')
+    : 'Nenhuma fonte tem a capa deste livro. Use "Fotografar capa".';
+}
+
+let serverDiag = '';
+async function fromServer(isbn) {
+  if (!cfg().url) { serverDiag = 'script não configurado (⚙️)'; return []; }
+  try {
+    const r = await api('lookup', { isbn });
+    const f = r.fontes || [];
+    serverDiag = r.erro ? 'erro no script: ' + r.erro
+      : f.length ? 'ok: ' + f.map(x => x.fonte).join(', ')
+      : 'nenhuma fonte respondeu com dados' + (r.diag ? ' (' + r.diag.join(', ') + ')' : '');
+    return f;
+  } catch (e) {
+    serverDiag = /desconhecida/i.test(e.message)
+      ? 'o script da planilha ainda é a versão antiga, atualize e implante uma Nova versão'
+      : 'erro: ' + e.message;
+    return [];
+  }
+}
+async function fromOpenLibrarySearch(isbn) {
+  const d = await getJson(`https://openlibrary.org/search.json?isbn=${isbn}&fields=title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,subject,cover_i&limit=1`);
+  const v = d?.docs?.[0]; if (!v) return null;
+  return { titulo: v.title, subtitulo: v.subtitle, autores: (v.author_name || []).join('; '),
+    editora: (v.publisher || [])[0], ano: v.first_publish_year, paginas: v.number_of_pages_median,
+    assuntos: (v.subject || []).slice(0, 5).join('; '),
+    capa: v.cover_i ? `https://covers.openlibrary.org/b/id/${v.cover_i}-L.jpg` : '', fonte: 'Open Library' };
+}
+
+async function lookup(isbn) {
+  const status = $('#lookup-status');
+  status.textContent = 'Consultando CBL, livrarias brasileiras, Google Books e Open Library…';
+  const [server, brasil, ol, ols, gb] = await Promise.all([
+    fromServer(isbn), fromBrasilApi(isbn), fromOpenLibrary(isbn), fromOpenLibrarySearch(isbn), fromGoogle(isbn)]);
+  // Ordem de preferência: fontes brasileiras primeiro.
+  const sources = [brasil, ...server, gb, ol, ols].filter(x => x && x.titulo);
+  const book = { isbn };
+  const used = [];
+  for (const src of sources) {
+    let usedThis = false;
+    for (const [k, v] of Object.entries(src)) {
+      if (k === 'fonte' || k === 'capa' || v == null || v === '') continue;
+      if (!book[k]) { book[k] = String(v); usedThis = true; }
+    }
+    if (usedThis && src.fonte && !used.includes(src.fonte)) used.push(src.fonte);
+  }
+  book.fonte = used.join(' + ');
+  status.textContent = 'Procurando capa…';
+  const covers = await findCovers(book, sources.map(s => s.capa));
+  book.capa = covers[0] || '';
+  book._covers = covers;
+  const diag = `Livrarias (script): ${serverDiag}. BrasilAPI: ${brasil ? 'ok' : 'sem dados'}. ` +
+    `Open Library: ${ol || ols ? 'ok' : 'sem dados'}. Google Books: ${gb ? 'ok' : 'sem dados'}.`;
+  status.textContent = book.titulo
+    ? `Encontrado (${book.fonte}). Confira e salve.`
+    : 'Não encontrei este ISBN. Preencha os dados à mão. ' + diag;
+  console.log('[livros]', diag);
+  return book;
+}
+
+/* ---------- Leitores ---------- */
+const myName = () => (cfg().nome || 'Alfredo').trim();
+const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+// "Alfredo (2026-11-20); Maria; Ana (lendo 2026-12-01)" <-> [{nome, data, lendo}]
+function parseReaders(txt) {
+  return String(txt || '').split(';').map(x => x.trim()).filter(Boolean).map(x => {
+    const m = x.match(/^(.*?)\s*(?:\((lendo)?\s*(\d{4}-\d{2}-\d{2})?\))?$/i);
+    return { nome: (m ? m[1] : x).trim(), data: m && m[3] || '', lendo: !!(m && m[2]) };
+  });
+}
+const formatReaders = list => list.filter(r => r.nome).map(r =>
+  r.lendo ? `${r.nome} (lendo${r.data ? ' ' + r.data : ''})` : r.data ? `${r.nome} (${r.data})` : r.nome).join('; ');
+const myEntry = b => parseReaders(b.leituras).find(r => norm(r.nome) === norm(myName()));
+const readByMe = b => { const r = myEntry(b); return !!r && !r.lendo; };
+const readingByMe = b => !!myEntry(b)?.lendo;
+const myReadDate = b => (myEntry(b) || {}).data;
+
+function addReaderRow(r = { nome: '', data: '' }) {
+  const div = document.createElement('div'); div.className = 'reader-row';
+  if (r.lendo) div.dataset.lendo = '1';
+  div.innerHTML = `<input type="text" placeholder="Nome" list="dl-leitor" value="${esc(r.nome)}">
+    <input type="date" value="${esc(r.data)}" aria-label="${r.lendo ? 'Começou em' : 'Leu em'}">${r.lendo ? '<span class="tag">lendo</span>' : ''}<button type="button" aria-label="Remover">✕</button>`;
+  div.querySelector('button').onclick = () => div.remove();
+  $('#readers').appendChild(div);
+  return div;
+}
+function readersFromForm() {
+  return [...document.querySelectorAll('#readers .reader-row')].map(d => ({
+    nome: d.querySelector('[type=text]').value.trim(), data: d.querySelector('[type=date]').value, lendo: !!d.dataset.lendo }));
+}
+function setMyRow(lendo) {
+  const rows = [...document.querySelectorAll('#readers .reader-row')];
+  const mine = rows.find(d => norm(d.querySelector('[type=text]').value) === norm(myName()));
+  if (mine) mine.remove();
+  addReaderRow({ nome: myName(), data: today(), lendo });
+}
+const iRead = () => setMyRow(false);
+const iReading = () => setMyRow(true);
+
+function fillDatalists() {
+  const uniq = arr => [...new Set(arr.map(x => String(x || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const fill = (id, vals) => $(id).innerHTML = uniq(vals).map(v => `<option value="${esc(v)}">`).join('');
+  fill('#dl-genero', state.livros.map(b => b.genero));
+  fill('#dl-dono', [myName(), ...state.livros.map(b => b.dono)]);
+  fill('#dl-local', state.livros.map(b => b.localizacao));
+  fill('#dl-leitor', [myName(), ...state.livros.flatMap(b => parseReaders(b.leituras).map(r => r.nome))]);
+}
+
+/* ---------- Formulário do livro ---------- */
+function fillForm(book) {
+  const f = $('#form-book');
+  for (const el of f.elements) if (el.name) el.value = book[el.name] ?? '';
+  if (!book.dono && !state.livros.some(b => b.isbn === book.isbn)) f.elements.dono.value = myName();
+  if (!book.genero && book.assuntos) f.elements.genero.value = book.assuntos.split(';')[0].trim();
+  $('#readers').innerHTML = '';
+  parseReaders(book.leituras).forEach(r => addReaderRow(r));
+  fillDatalists();
+  $('#cover-preview').src = book.capa || PLACEHOLDER;
+  showCoverOptions(book._covers || []);
+  f.classList.remove('hidden');
+  f.scrollIntoView({ behavior: 'smooth' });
+}
+
+async function handleIsbn(raw) {
+  const isbn = normalizeIsbn(raw);
+  if (!isbn) { toast('ISBN inválido: ' + raw); return; }
+  await stopScan();
+  $('#isbn-input').value = isbn;
+  const existing = state.livros.find(b => b.isbn === isbn);
+  if (existing) {
+    $('#lookup-status').textContent = 'Este livro já está no acervo. Você pode editar os dados.';
+    fillForm(existing); return;
+  }
+  fillForm({ isbn });
+  fillForm(await lookup(isbn));
+}
+
+/* ---------- Leitura do código de barras ---------- */
+// Caminho principal: câmera própria + BarcodeDetector nativo (Chrome/Android).
+// Reserva: biblioteca html5-qrcode (iPhone e navegadores sem BarcodeDetector).
+const NATIVE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'code_128'];
+let scanner = null;      // html5-qrcode (reserva)
+let camStream = null;    // câmera própria
+let camTimer = null;
+let detector = null;
+
+async function getDetector() {
+  if (detector !== null) return detector;
+  detector = false;
+  try {
+    if ('BarcodeDetector' in window) {
+      const ok = await BarcodeDetector.getSupportedFormats();
+      if (ok.includes('ean_13')) detector = new BarcodeDetector({ formats: NATIVE_FORMATS.filter(f => ok.includes(f)) });
+    }
+  } catch { detector = false; }
+  return detector;
+}
+function libConfig() {
+  const F = Html5QrcodeSupportedFormats;
+  return { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.CODE_128], verbose: false,
+           experimentalFeatures: { useBarCodeDetectorIfSupported: true } };
+}
+const scanning = () => !!(camStream || scanner);
+function scanStatus(msg) { $('#lookup-status').textContent = msg; }
+function onCode(text) {
+  if (!normalizeIsbn(text)) return false;
+  navigator.vibrate?.(80); handleIsbn(text); return true;
+}
+function cameraError(e) {
+  const n = e?.name || '';
+  if (n === 'NotAllowedError' || n === 'SecurityError')
+    return 'O navegador bloqueou a câmera. Feche balões/janelas flutuantes de outros apps, permita a câmera para este site e tente de novo. Se estiver dentro de outro app, abra o link direto no Chrome.';
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Nenhuma câmera encontrada.';
+  if (n === 'NoFrames') return 'A câmera abriu mas não mandou imagem. Feche outros apps que usam a câmera, recarregue a página ou use "Foto do código".';
+  if (n === 'NotReadableError') return 'A câmera está em uso por outro app. Feche-o e tente de novo.';
+  return 'Não consegui abrir a câmera (' + (e?.message || e) + '). Use "Foto do código" ou digite o ISBN.';
+}
+
+async function startScan() {
+  if (scanning()) return stopScan();
+  $('#ver').textContent = 'v9 (prévia) · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
+  scanButton(true);
+  scanStatus('Abrindo a câmera…');
+  const det = await getDetector();
+  try {
+    if (det) await startNative(det); else await startLib();
+    scanStatus('Aponte para o código de barras do livro.' + (camStream ? ' (' + camLabel() + ')' : ''));
+  } catch (e) {
+    await stopScan();
+    scanStatus('⚠️ ' + cameraError(e));
+  }
+}
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let camList = [];      // câmeras disponíveis (deviceId, label)
+let camIndex = 0;
+
+async function openCamera(constraints) {
+  const video = $('#cam');
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: constraints });
+  video.srcObject = camStream;
+  $('#cam-box').classList.add('live');
+  video.play().catch(() => { });
+  // Espera chegar imagem de verdade (até 4 s).
+  for (let i = 0; i < 20; i++) { if (video.videoWidth > 0 && video.readyState >= 2) return true; await wait(200); }
+  return false;
+}
+function camLabel() {
+  const t = camStream?.getVideoTracks()[0]; const v = $('#cam');
+  return `${t?.label || 'câmera'} ${v.videoWidth}x${v.videoHeight}`;
+}
+async function listBackCameras() {
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const back = all.filter(d => /back|rear|traseira|environment|facing back/i.test(d.label));
+  const front = all.filter(d => !back.includes(d));
+  return [...back, ...front];
+}
+
+async function startNative(det) {
+  const saved = localStorage.getItem('livros.cam');
+  let ok = false;
+  if (saved) { try { ok = await openCamera({ deviceId: { exact: saved } }); } catch { } }
+  if (!ok) ok = await openCamera({ facingMode: { ideal: 'environment' } });
+  camList = await listBackCameras();
+  if (!ok) {
+    // Alguns celulares escolhem uma câmera que não manda imagem: testa as outras.
+    for (let i = 0; i < camList.length && !ok; i++) {
+      scanStatus(`Testando câmera ${i + 1} de ${camList.length}…`);
+      try { ok = await openCamera({ deviceId: { exact: camList[i].deviceId } }); camIndex = i; } catch { }
+    }
+  }
+  if (!ok) throw Object.assign(new Error('nenhuma câmera mandou imagem'), { name: 'NoFrames' });
+  const cur = camStream.getVideoTracks()[0]?.getSettings?.().deviceId;
+  if (cur) { localStorage.setItem('livros.cam', cur); camIndex = Math.max(0, camList.findIndex(d => d.deviceId === cur)); }
+  $('#btn-switch').classList.toggle('hidden', camList.length < 2);
+  startDetecting(det);
+}
+
+async function switchCamera() {
+  if (!camStream || camList.length < 2) return;
+  clearInterval(camTimer);
+  for (let n = 0; n < camList.length; n++) {
+    camIndex = (camIndex + 1) % camList.length;
+    scanStatus(`Trocando para câmera ${camIndex + 1} de ${camList.length}…`);
+    let ok = false;
+    try { ok = await openCamera({ deviceId: { exact: camList[camIndex].deviceId } }); } catch { }
+    if (ok) {
+      localStorage.setItem('livros.cam', camList[camIndex].deviceId);
+      scanStatus(`Câmera ${camIndex + 1} de ${camList.length}: ${camLabel()}. Aponte para o código de barras.`);
+      return startDetecting(await getDetector());
+    }
+  }
+  scanStatus('⚠️ Nenhuma câmera mandou imagem. Use "Foto do código".');
+}
+
+function startDetecting(det) {
+  const video = $('#cam');
+  let busy = false;
+  clearInterval(camTimer);
+  camTimer = setInterval(async () => {
+    if (busy || video.readyState < 2) return;
+    busy = true;
+    try {
+      const codes = await det.detect(video);
+      for (const c of codes) if (onCode(c.rawValue)) break;
+    } catch { } finally { busy = false; }
+  }, 250);
+}
+
+async function startLib() {
+  if (typeof Html5Qrcode === 'undefined') throw new Error('leitor não carregou; verifique a internet');
+  scanner = new Html5Qrcode('reader', libConfig());
+  await scanner.start({ facingMode: 'environment' },
+    { fps: 10, qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.9, 360)), height: Math.floor(Math.min(h * 0.5, 180)) }) },
+    text => onCode(text));
+}
+
+async function stopScan() {
+  clearInterval(camTimer); camTimer = null;
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  const v = $('#cam'); v.srcObject = null; $('#cam-box').classList.remove('live'); $('#btn-switch').classList.add('hidden');
+  if (scanner) {
+    try { if (scanner.isScanning) await scanner.stop(); scanner.clear(); } catch { }
+    scanner = null;
+  }
+  scanButton(false);
+}
+function scanButton(on) {
+  const b = $('#btn-scan'); b.classList.toggle('on', on);
+  b.setAttribute('aria-label', on ? 'Parar câmera' : 'Escanear código');
+  b.querySelector('use').setAttribute('href', on ? '#i-stop' : '#i-scan');
+}
+
+async function scanFile(file) {
+  await stopScan();
+  scanStatus('Lendo a foto…');
+  const det = await getDetector();
+  try {
+    if (det) {
+      const bmp = await createImageBitmap(file);
+      const codes = await det.detect(bmp);
+      if (codes.some(c => onCode(c.rawValue))) return;
+    }
+    if (typeof Html5Qrcode !== 'undefined') {
+      const s = new Html5Qrcode('reader', libConfig());
+      try { if (onCode(await s.scanFile(file, false))) return; } finally { try { s.clear(); } catch { } }
+    }
+    throw new Error();
+  } catch {
+    scanStatus('Não achei um código de barras na foto. Tente de mais perto, com boa luz, ou digite o ISBN.');
+  }
+}
+
+/* ---------- Foto da capa ---------- */
+function resizeImage(file, max = 800) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src); res(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = rej; img.src = URL.createObjectURL(file);
+  });
+}
+let coverUpload = null;
+function uploadCover(file) {
+  coverUpload = (async () => {
+    const f = $('#form-book'); const isbn = f.elements.isbn.value;
+    const status = $('#lookup-status');
+    try {
+      const dataUrl = await resizeImage(file);
+      $('#cover-preview').src = dataUrl;
+      status.textContent = 'Enviando a foto da capa para o seu Google Drive…';
+      const { url } = await api('uploadCover', { isbn, dataUrl });
+      f.elements.capa.value = url;
+      // Livro já cadastrado: grava a capa na planilha na hora.
+      const existing = state.livros.find(b => b.isbn === isbn);
+      if (existing) {
+        const saved = await api('saveBook', { book: { ...existing, capa: url } });
+        Object.assign(existing, saved); persist(); render();
+        status.textContent = 'Foto da capa salva na planilha ✔️';
+      } else status.textContent = 'Foto da capa enviada ✔️ Agora toque em "Salvar na planilha".';
+    } catch (e) { status.textContent = '⚠️ Não consegui salvar a foto: ' + e.message; }
+    finally { coverUpload = null; }
+  })();
+}
+
+/* ---------- Salvar / excluir ---------- */
+async function saveBook(ev) {
+  ev.preventDefault();
+  const f = ev.target; const book = {};
+  const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+  if (coverUpload) { $('#lookup-status').textContent = 'Aguardando o envio da foto…'; await coverUpload; }
+  f.elements.leituras.value = formatReaders(readersFromForm());
+  for (const el of f.elements) if (el.name) book[el.name] = el.value.trim();
+  try {
+    const saved = await api('saveBook', { book });
+    const i = state.livros.findIndex(b => b.isbn === saved.isbn);
+    if (i >= 0) state.livros[i] = saved; else state.livros.push(saved);
+    persist(); render(); toast('Livro salvo na planilha ✔️');
+    resetAdd();
+  } catch (e) { toast('⚠️ ' + e.message); } finally { btn.disabled = false; }
+}
+function resetAdd() {
+  $('#form-book').classList.add('hidden'); $('#form-book').reset();
+  $('#isbn-input').value = ''; $('#lookup-status').textContent = '';
+}
+const persist = () => localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
+
+/* ---------- Renderização ---------- */
+const openLoan = isbn => state.emprestimos.find(l => l.isbn === isbn && !l.data_devolucao);
+const isLate = l => l.devolver_ate && !l.data_devolucao && l.devolver_ate < today();
+
+const splitAuthors = a => String(a || '').split(';').map(x => x.trim()).filter(Boolean);
+const filterState = () => JSON.parse(localStorage.getItem('livros.filtros') || '{}');
+const SMALL = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'y', 'van', 'von', 'del', 'la', 'le']);
+// "ASSIS, MACHADO DE" -> "Machado de Assis"
+function displayAuthor(a) {
+  let s = String(a || '').trim();
+  const m = s.match(/^([^,]+),\s*([^,]+)$/); if (m) s = `${m[2]} ${m[1]}`;
+  if (s === s.toUpperCase() && /[A-Z]/.test(s))
+    s = s.toLowerCase().split(/\s+/).map((w, i) => i && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  return s.replace(/\s+/g, ' ');
+}
+const authorsOf = b => splitAuthors(b.autores).map(displayAuthor);
+const initials = s => String(s || '?').split(/\s+/).filter(w => w && !SMALL.has(w.toLowerCase())).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const TONES = ['#6b4f3a', '#4f5d4a', '#5a4a5e', '#7a5b3a', '#3f5560', '#6e4545', '#56523f'];
+const tone = s => TONES[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length];
+const coverHtml = b => b.capa
+  ? `<img src="${esc(b.capa)}" alt="" loading="lazy">`
+  : `<div class="ph-cover" style="background:${tone(b.titulo)}">${esc(b.titulo)}</div>`;
+
+function bookCard(b, opts = {}) {
+  const l = openLoan(b.isbn);
+  const tags = [];
+  if (opts.tags !== false) {
+    if (readingByMe(b)) tags.push('<span class="tag">Lendo</span>');
+    if (l) tags.push(`<span class="tag ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)}</span>`);
+  }
+  return `<article class="bk" data-isbn="${esc(b.isbn)}" tabindex="0">
+    <div class="cv">${coverHtml(b)}</div>
+    <div class="t">${esc(b.titulo)}</div>
+    <div class="a">${esc(authorsOf(b).join(', '))}</div>
+    <div class="e">${esc(b.editora)}</div>
+    <div class="y">${esc(b.ano)}</div>
+    ${tags.join('')}
+    ${readByMe(b) ? '<span class="ok" title="Já li"><svg><use href="#i-check"/></svg></span>' : ''}
+  </article>`;
+}
+
+function fillSelect(sel, values, label) {
+  const cur = sel.value || filterState()[sel.id] || '';
+  const uniq = [...new Set(values.map(v => String(v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  sel.innerHTML = `<option value="">${label}</option>` + uniq.map(v => `<option>${esc(v)}</option>`).join('') +
+    (values.some(v => !String(v || '').trim()) ? '<option value="__vazio">(sem informação)</option>' : '');
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+}
+
+let homeShelf = localStorage.getItem('livros.home') || 'lendo';
+function groups(keyFn) {
+  const m = new Map();
+  for (const b of state.livros) for (const name of keyFn(b)) {
+    const k = norm(name); if (!k) continue;
+    if (!m.has(k)) m.set(k, { name, books: [] });
+    m.get(k).books.push(b);
+  }
+  return [...m.values()].sort((a, b) => b.books.length - a.books.length || a.name.localeCompare(b.name, 'pt-BR'));
+}
+const authorGroups = () => groups(authorsOf);
+const genreGroups = () => groups(b => b.genero ? [String(b.genero).trim()] : []);
+
+function renderHome() {
+  const L = state.livros;
+  const reading = L.filter(readingByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
+  const read = L.filter(readByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
+  document.querySelectorAll('.seg [data-shelf]').forEach(t => {
+    const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
+    const n = t.dataset.shelf === 'lendo' ? reading.length : read.length;
+    t.innerHTML = `${t.dataset.shelf === 'lendo' ? 'Lendo' : 'Já li'}<span class="count">${n || ''}</span>`;
+  });
+  const list = homeShelf === 'lendo' ? reading : read;
+  $('#home-books').innerHTML = list.length ? list.map(b => bookCard(b, { tags: false })).join('')
+    : `<p class="empty">${!L.length ? 'Seu catálogo está vazio. Toque no + para adicionar o primeiro livro.'
+      : homeShelf === 'lendo' ? 'Nenhum livro em leitura. Abra um livro e toque em "Estou lendo".'
+      : 'Nenhum livro marcado como lido ainda.'}</p>`;
+  const A = authorGroups(), G = genreGroups();
+  $('#n-autores').textContent = A.length ? A.length : '';
+  $('#n-generos').textContent = G.length ? G.length : '';
+  $('#home-authors').innerHTML = A.length ? A.map(a => personHtml('autor', a)).join('') : '<p class="empty">Os autores aparecem aqui.</p>';
+  $('#home-genres').innerHTML = G.length ? G.map(g => personHtml('genero', g)).join('') : '<p class="empty">Preencha o gênero dos livros para vê-los aqui.</p>';
+  observePhotos();
+}
+function circleInner(kind, g) {
+  if (kind === 'genero') {
+    const withCover = g.books.find(b => b.capa);
+    return withCover ? `<img src="${esc(withCover.capa)}" alt="" loading="lazy">` : esc(initials(g.name));
+  }
+  const p = photoCache()[norm(g.name)];
+  return p && p.u ? `<img src="${esc(p.u)}" alt="" loading="lazy">` : esc(initials(g.name));
+}
+function personHtml(kind, g) {
+  return `<a class="person" href="#${kind}/${encodeURIComponent(g.name)}">
+    <div class="circle" ${kind === 'autor' ? `data-photo="${esc(g.name)}"` : `style="background:${tone(g.name)};color:#f6efe0"`}>${circleInner(kind, g)}</div>
+    <span>${esc(g.name)}</span><small>${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'}</small></a>`;
+}
+
+function renderShelf() {
+  const r = route(); if (r.view !== 'shelf') return;
+  const kind = r.kind, key = norm(r.name);
+  const g = (kind === 'autor' ? authorGroups() : genreGroups()).find(x => norm(x.name) === key) || { name: r.name, books: [] };
+  $('#title').textContent = kind === 'autor' ? 'Autor' : 'Gênero';
+  $('#shelf-name').textContent = g.name;
+  $('#shelf-count').textContent = `${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'} no seu acervo`;
+  const pic = $('#shelf-pic');
+  pic.removeAttribute('data-photo'); pic.removeAttribute('style'); pic.dataset.done = '';
+  if (kind === 'autor') pic.dataset.photo = g.name; else pic.style.cssText = `background:${tone(g.name)};color:#f6efe0`;
+  pic.innerHTML = circleInner(kind, g);
+  const desc = kind === 'autor' ? photoCache()[key]?.d : '';
+  $('#shelf-desc').textContent = desc || '';
+  const books = [...g.books].sort((a, b) => String(a.ano || '9999').localeCompare(String(b.ano || '9999')) || a.titulo.localeCompare(b.titulo, 'pt-BR'));
+  $('#shelf-list').innerHTML = books.map(b => bookCard(b)).join('') || '<p class="empty">Nenhum livro.</p>';
+  observePhotos();
+}
+
+function render() {
+  const L = state.livros;
+  fillSelect($('#f-autor'), L.flatMap(b => splitAuthors(b.autores).length ? splitAuthors(b.autores) : ['']), 'Todos');
+  fillSelect($('#f-genero'), L.map(b => b.genero), 'Todos');
+  fillSelect($('#f-local'), L.map(b => b.localizacao), 'Todas');
+  fillSelect($('#f-dono'), L.map(b => b.dono), 'Todos');
+  const fs = filterState();
+  if (!$('#f-status').dataset.init) { $('#f-status').value = fs['f-status'] || ''; $('#f-sort').value = fs['f-sort'] || 'titulo'; $('#f-status').dataset.init = 1; }
+  const dir = fs.dir === 'desc' ? -1 : 1;
+  $('#f-dir').textContent = dir === 1 ? 'Ordem crescente' : 'Ordem decrescente';
+
+  const q = norm($('#search').value);
+  const fa = $('#f-autor').value, fg = $('#f-genero').value, fl = $('#f-local').value,
+        fd = $('#f-dono').value, st = $('#f-status').value, sortBy = $('#f-sort').value || 'titulo';
+  const match = (val, f) => !f || (f === '__vazio' ? !String(val || '').trim() : String(val || '').trim() === f);
+  const list = L.filter(b =>
+      (!q || norm([b.titulo, b.subtitulo, b.autores, authorsOf(b).join(' '), b.editora, b.isbn, b.assuntos, b.genero, b.localizacao, b.dono, b.leituras].join(' ')).includes(q)) &&
+      (!fa || (fa === '__vazio' ? !splitAuthors(b.autores).length : splitAuthors(b.autores).includes(fa))) &&
+      match(b.genero, fg) && match(b.localizacao, fl) && match(b.dono, fd) &&
+      (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
+              (st === 'emprestado' && openLoan(b.isbn)) || (st === 'disponivel' && !openLoan(b.isbn))))
+    .sort((a, b) => {
+      const va = String(a[sortBy] || ''), vb = String(b[sortBy] || '');
+      if (!va && vb) return 1; if (va && !vb) return -1;   // vazios no fim
+      const c = sortBy === 'ano' ? (+va || 0) - (+vb || 0) : va.localeCompare(vb, 'pt-BR', { sensitivity: 'base' });
+      return (c || (a.titulo || '').localeCompare(b.titulo || '', 'pt-BR')) * dir;
+    });
+  const nf = [fa, fg, fl, fd, st].filter(Boolean).length;
+  $('#filter-count').textContent = nf; $('#filter-count').classList.toggle('hidden', !nf);
+  $('#list-count').textContent = `${list.length} de ${L.length} livros`;
+  $('#book-list').innerHTML = list.map(b => bookCard(b)).join('');
+
+  const showAll = $('#show-returned').checked;
+  const loans = state.emprestimos.filter(l => showAll || !l.data_devolucao)
+    .sort((a, b) => (b.data_emprestimo || '').localeCompare(a.data_emprestimo || ''));
+  const byIsbn = isbn => state.livros.find(b => b.isbn === isbn) || {};
+  $('#loan-list').innerHTML = loans.length ? loans.map(l => `<li>
+      <div class="cv">${coverHtml({ ...byIsbn(l.isbn), titulo: l.titulo })}</div>
+      <div class="grow"><div><b>${esc(l.titulo)}</b></div>
+      <div>Para ${esc(l.pessoa)} ${l.contato ? '· ' + esc(l.contato) : ''}</div>
+      <div class="muted">Emprestado em ${fmtDate(l.data_emprestimo)}${l.devolver_ate ? ' · devolver até ' + fmtDate(l.devolver_ate) : ''}</div>
+      ${l.data_devolucao ? `<span class="badge">Devolvido em ${fmtDate(l.data_devolucao)}</span>`
+        : `${isLate(l) ? '<span class="badge late">Atrasado</span>' : ''}
+           <div class="row"><button data-return="${esc(l.id)}" class="primary small">Marcar devolução</button></div>`}</div>
+    </li>`).join('') : '<p class="empty">Nenhum empréstimo em aberto.</p>';
+  renderHome();
+  renderShelf();
+}
+
+/* ---------- Fotos dos autores (Wikipedia e Open Library) ---------- */
+const PHOTO_KEY = 'livros.fotos';
+let _photos = null;
+const photoCache = () => _photos || (_photos = JSON.parse(localStorage.getItem(PHOTO_KEY) || '{}'));
+const savePhotos = () => { try { localStorage.setItem(PHOTO_KEY, JSON.stringify(_photos)); } catch { } };
+const WRITER = /escrit|autor|author|writer|poet|romanc|novel|jornalist|journalist|cronist|contist|dramaturg|playwright|ensaist|essayist|filosof|philosoph|historiad|historian|teolog|theolog|quadrinh|cartun|cartoon|ilustrad|illustrat|psicolog|psycholog|psicanal|psychoanal|sociolog|antropolog|anthropolog|economist|cientista|scientist|professor|academic|biograf|biograph|educador|educator|critic|tradutor|translator|roteirist|screenwriter|politic|medic|physician|padre|priest|jurist|humorist|comedian|music|cantor|singer|compositor|composer|chef|cozinheir|pastor|monge|monk|rabin|rabbi|lama|ativist|activist|empresari|businessm|youtuber|apresentador|presenter|psiquiatr|psychiatr|neurocient|neuroscien|matematic|mathematic|fisic|physicist|astronom|biolog|cineasta|filmmaker|artista|artist|fotograf|photograph|santo|saint|papa|pope|crist|christian|spiritual|espirit|medium|monja|nun|cardeal|cardinal|bispo|bishop/;
+const lastName = n => norm(n).split(/\s+/).filter(w => w.length > 2 && !SMALL.has(w)).pop() || norm(n);
+
+async function wikiPhoto(name, lang) {
+  const u = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&generator=search` +
+    `&gsrsearch=${encodeURIComponent(name)}&gsrlimit=4&prop=pageimages|description&piprop=thumbnail&pithumbsize=240`;
+  const d = await getJson(u);
+  const pages = Object.values(d?.query?.pages || {}).sort((a, b) => a.index - b.index);
+  const ln = lastName(name);
+  for (const p of pages) {
+    if (!p.thumbnail || !norm(p.title).includes(ln)) continue;
+    if (!WRITER.test(norm(p.description || ''))) continue;
+    return { u: p.thumbnail.source, d: p.description || '' };
+  }
+  return null;
+}
+async function olPhoto(name) {
+  const d = await getJson(`https://openlibrary.org/search/authors.json?q=${encodeURIComponent(name)}&limit=1`);
+  const a = d?.docs?.[0];
+  if (!a || !norm(a.name).includes(lastName(name))) return null;
+  const u = `https://covers.openlibrary.org/a/olid/${a.key}-M.jpg?default=false`;
+  return (await imageExists(u)) ? { u, d: '' } : null;
+}
+async function findPhoto(name) {
+  return await wikiPhoto(name, 'pt') || await wikiPhoto(name, 'en') || await olPhoto(name);
+}
+const photoQueue = []; let photoBusy = false;
+function queuePhoto(name) {
+  const k = norm(name), c = photoCache()[k];
+  if (c && (c.u || Date.now() - c.t < 7 * 864e5)) return;
+  if (!photoQueue.includes(name)) photoQueue.push(name);
+  runPhotos();
+}
+async function runPhotos() {
+  if (photoBusy) return; photoBusy = true;
+  while (photoQueue.length) {
+    const name = photoQueue.shift();
+    let r = null; try { r = await findPhoto(name); } catch { }
+    photoCache()[norm(name)] = { u: r?.u || '', d: r?.d || '', t: Date.now() }; savePhotos();
+    if (r?.u) document.querySelectorAll('[data-photo]').forEach(el => {
+      if (norm(el.dataset.photo) === norm(name)) el.innerHTML = `<img src="${esc(r.u)}" alt="">`;
+    });
+    if (r?.d && route().view === 'shelf' && norm(route().name) === norm(name)) $('#shelf-desc').textContent = r.d;
+  }
+  photoBusy = false;
+}
+const photoObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) { photoObs.unobserve(e.target); queuePhoto(e.target.dataset.photo); }
+}), { rootMargin: '0px 200px' }) : null;
+function observePhotos() {
+  document.querySelectorAll('[data-photo]').forEach(el => {
+    if (el.querySelector('img') || el.dataset.obs) return;
+    el.dataset.obs = 1;
+    if (photoObs) photoObs.observe(el); else queuePhoto(el.dataset.photo);
+  });
+}
+
+/* ---------- Detalhe do livro ---------- */
+function openBook(isbn) {
+  const b = state.livros.find(x => x.isbn === isbn); if (!b) return;
+  state.current = b;
+  const l = openLoan(isbn);
+  const hist = state.emprestimos.filter(x => x.isbn === isbn);
+  const others = parseReaders(b.leituras).filter(r => norm(r.nome) !== norm(myName()));
+  const authorLinks = authorsOf(b).map(a => `<a href="#autor/${encodeURIComponent(a)}" data-close>${esc(a)}</a>`).join(', ');
+  $('#dlg-book-body').innerHTML = `<div class="head"><div class="cv">${coverHtml(b)}</div>
+    <div><h3>${esc(b.titulo)}</h3>${b.subtitulo ? `<div>${esc(b.subtitulo)}</div>` : ''}<div class="muted">${authorLinks}</div>
+    <div class="muted">${[b.editora, b.ano, b.paginas ? b.paginas + ' p.' : ''].filter(Boolean).map(esc).join(' · ')}</div>
+    <div class="muted">ISBN ${esc(b.isbn)}${b.localizacao ? ' · ' + esc(b.localizacao) : ''}</div>
+    ${b.genero ? `<div class="muted">Gênero: <a href="#genero/${encodeURIComponent(String(b.genero).trim())}" data-close>${esc(b.genero)}</a></div>` : ''}
+    ${b.dono ? `<div class="muted">Dono: ${esc(b.dono)}</div>` : ''}</div></div>
+    <div class="reading">${readingByMe(b)
+      ? `<span class="badge">Lendo desde ${fmtDate(myReadDate(b)) || '—'}</span><button type="button" data-mark="lido" class="small primary">Terminei de ler</button><button type="button" data-mark="nada" class="small">Parar de ler</button>`
+      : readByMe(b) ? `<span class="badge read">Você leu${myReadDate(b) ? ' em ' + fmtDate(myReadDate(b)) : ''}</span><button type="button" data-mark="lendo" class="small">Ler de novo</button>`
+      : `<button type="button" data-mark="lendo" class="small primary">Estou lendo</button><button type="button" data-mark="lido" class="small">Já li</button>`}</div>
+    ${others.length ? `<p class="muted">Também leram: ${others.map(r => esc(r.nome) + (r.lendo ? ' (lendo)' : r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>` : ''}
+    ${b.sinopse ? `<p>${esc(b.sinopse)}</p>` : ''}
+    ${l ? `<p class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)} desde ${fmtDate(l.data_emprestimo)}</p>` : ''}
+    ${hist.length ? `<p class="muted">Histórico: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>` : ''}`;
+  const fl = $('#form-lend'); fl.reset(); fl.elements.data_emprestimo.value = today();
+  fl.classList.toggle('hidden', !!l);
+  if (!$('#dlg-book').open) $('#dlg-book').showModal();
+}
+
+// estado: 'lendo' | 'lido' | 'nada'
+async function markMine(b, estado) {
+  const readers = parseReaders(b.leituras).filter(r => norm(r.nome) !== norm(myName()));
+  if (estado !== 'nada') readers.push({ nome: myName(), data: today(), lendo: estado === 'lendo' });
+  try {
+    const saved = await api('saveBook', { book: { ...b, leituras: formatReaders(readers) } });
+    Object.assign(b, saved); persist(); render(); openBook(b.isbn);
+    toast(estado === 'lendo' ? 'Boa leitura!' : estado === 'lido' ? 'Marcado como lido' : 'Leitura removida');
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+
+/* ---------- Empréstimos ---------- */
+async function lend(ev) {
+  ev.preventDefault();
+  const f = ev.target; const b = state.current;
+  const loan = { isbn: b.isbn, titulo: b.titulo };
+  for (const el of f.elements) if (el.name) loan[el.name] = el.value.trim();
+  try {
+    state.emprestimos.push(await api('lend', { loan }));
+    persist(); render(); $('#dlg-book').close(); toast('Empréstimo registrado ✔️');
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+async function returnLoan(id) {
+  try {
+    const r = await api('returnLoan', { id, date: today() });
+    const l = state.emprestimos.find(x => x.id === id); if (l) l.data_devolucao = r.data_devolucao;
+    persist(); render(); toast('Devolução registrada ✔️');
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+
+/* ---------- Configuração ---------- */
+function openConfig() {
+  const f = $('#form-config'); const c = cfg();
+  f.elements.url.value = c.url || ''; f.elements.token.value = c.token || ''; f.elements.nome.value = c.nome || 'Alfredo';
+  $('#dlg-config').showModal();
+}
+
+
+/* ---------- Navegação ---------- */
+const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar' };
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  const m = h.match(/^(autor|genero)\/(.+)$/);
+  if (m) return { view: 'shelf', kind: m[1], name: m[2] };
+  return { view: { catalogo: 'list', emprestimos: 'loans', adicionar: 'add' }[h] || 'home' };
+}
+let editing = false;
+function show() {
+  const r = route();
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + r.view));
+  document.querySelectorAll('nav.bottom [data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === r.view));
+  $('#title').textContent = TITLES[r.view] || '';
+  $('#btn-back').classList.toggle('hidden', r.view === 'home');
+  for (const d of ['#dlg-menu', '#dlg-book']) if ($(d).open) $(d).close();
+  if (r.view !== 'add') { stopScan(); editing = false; }
+  if (r.view === 'shelf') renderShelf();
+  if (r.view === 'add' && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
+  editing = false;
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', show);
+const go = hash => { if (location.hash === hash) show(); else location.hash = hash; };
+
+/* ---------- Eventos ---------- */
+$('#btn-back').onclick = () => history.length > 1 ? history.back() : go('#inicio');
+$('#btn-menu').onclick = () => $('#dlg-menu').showModal();
+$('#dlg-menu').addEventListener('click', e => { if (e.target === $('#dlg-menu')) $('#dlg-menu').close(); });
+$('#btn-search').onclick = () => { go('#catalogo'); setTimeout(() => $('#search').focus(), 50); };
+$('#btn-reload').onclick = () => { $('#dlg-menu').close(); loadAll(); toast('Atualizando…'); };
+document.querySelectorAll('.seg [data-shelf]').forEach(t => t.onclick = () => {
+  homeShelf = t.dataset.shelf; localStorage.setItem('livros.home', homeShelf); renderHome();
+});
+const openCard = e => { const c = e.target.closest('.bk'); if (c) openBook(c.dataset.isbn); };
+['#home-books', '#book-list', '#shelf-list'].forEach(id => {
+  $(id).addEventListener('click', openCard);
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter') openCard(e); });
+});
+$('#dlg-book').addEventListener('click', e => {
+  if (e.target.closest('[data-close]')) $('#dlg-book').close();
+  const m = e.target.closest('[data-mark]'); if (m) markMine(state.current, m.dataset.mark);
+});
+$('#btn-scan').onclick = startScan;
+$('#cam-idle').onclick = startScan;
+$('#btn-switch').onclick = switchCamera;
+$('#file-barcode').onchange = e => { if (e.target.files[0]) scanFile(e.target.files[0]); e.target.value = ''; };
+$('#file-cover').onchange = e => { if (e.target.files[0]) uploadCover(e.target.files[0]); e.target.value = ''; };
+$('#btn-find-cover').onclick = searchCovers;
+$('#cover-options').onclick = e => {
+  const u = e.target.dataset?.url; if (!u) return;
+  $('#form-book').elements.capa.value = u; $('#cover-preview').src = u;
+  [...$('#cover-options').querySelectorAll('img')].forEach(i => i.classList.toggle('sel', i === e.target));
+};
+$('#form-isbn').onsubmit = e => { e.preventDefault(); handleIsbn($('#isbn-input').value); };
+$('#form-book').onsubmit = saveBook;
+$('#btn-cancel').onclick = resetAdd;
+$('#search').oninput = render;
+const saveFilters = () => {
+  const fs = filterState();
+  for (const id of ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort']) fs[id] = $('#' + id).value;
+  localStorage.setItem('livros.filtros', JSON.stringify(fs)); render();
+};
+['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status', 'f-sort'].forEach(id => $('#' + id).onchange = saveFilters);
+$('#f-dir').onclick = () => { const fs = filterState(); fs.dir = fs.dir === 'desc' ? 'asc' : 'desc'; localStorage.setItem('livros.filtros', JSON.stringify(fs)); render(); };
+$('#f-clear').onclick = () => {
+  ['f-autor', 'f-genero', 'f-local', 'f-dono', 'f-status'].forEach(id => $('#' + id).value = ''); saveFilters();
+};
+$('#btn-i-read').onclick = iRead;
+$('#btn-i-reading').onclick = iReading;
+$('#btn-add-reader').onclick = () => addReaderRow().querySelector('input').focus();
+$('#show-returned').onchange = render;
+$('#loan-list').onclick = e => { const id = e.target.dataset?.return; if (id) returnLoan(id); };
+$('#form-lend').onsubmit = lend;
+$('#btn-close').onclick = () => $('#dlg-book').close();
+$('#btn-edit').onclick = () => {
+  $('#dlg-book').close(); editing = true; go('#adicionar');
+  $('#lookup-status').textContent = 'Editando livro do acervo.'; fillForm(state.current);
+};
+$('#btn-delete').onclick = async () => {
+  const b = state.current;
+  if (!confirm(`Excluir "${b.titulo}" do acervo?`)) return;
+  try {
+    await api('deleteBook', { isbn: b.isbn });
+    state.livros = state.livros.filter(x => x.isbn !== b.isbn);
+    persist(); render(); $('#dlg-book').close(); toast('Livro excluído');
+  } catch (e) { toast('⚠️ ' + e.message); }
+};
+$('#btn-config').onclick = () => { $('#dlg-menu').close(); openConfig(); };
+$('#dlg-config').addEventListener('close', () => {
+  if ($('#dlg-config').returnValue !== 'save') return;
+  const f = $('#form-config');
+  localStorage.setItem('livros.cfg', JSON.stringify({ url: f.elements.url.value.trim(), token: f.elements.token.value, nome: f.elements.nome.value.trim() || 'Alfredo' }));
+  loadAll();
+});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+show();
+loadAll();
+if (!cfg().url) setTimeout(openConfig, 300);

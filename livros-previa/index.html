@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1e1b17" media="(prefers-color-scheme: dark)">
+  <title>Meus Livros</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=9">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="app.js?v=9" defer></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-books" viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="m16 5 3.6-.9 3 15.5-3.6.9z" transform="translate(-1.5 .3)"/></symbol>
+    <symbol id="i-loan" viewBox="0 0 24 24"><path d="M4 9h13l-3-3M20 15H7l3 3"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M17 9v6"/></symbol>
+    <symbol id="i-switch" viewBox="0 0 24 24"><path d="M19 8a7.5 7.5 0 0 0-13-1.5M5 4v3h3M5 16a7.5 7.5 0 0 0 13 1.5M19 20v-3h-3"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></symbol>
+  </svg>
+
+  <header class="top">
+    <button id="btn-back" class="ic hidden" aria-label="Voltar"><svg><use href="#i-back"/></svg></button>
+    <a href="#inicio" class="brand"><h1 id="title">Meus Livros</h1></a>
+    <button id="btn-search" class="ic" aria-label="Buscar"><svg><use href="#i-search"/></svg></button>
+    <button id="btn-menu" class="ic" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
+  </header>
+
+  <main>
+    <!-- INÍCIO -->
+    <section id="view-home" class="view">
+      <div class="seg" role="tablist">
+        <button role="tab" data-shelf="lendo" class="active">Lendo</button>
+        <button role="tab" data-shelf="lidos">Já li</button>
+      </div>
+      <div id="home-books" class="carousel"></div>
+      <div class="sec-head"><h2>Autores</h2><span id="n-autores" class="muted"></span></div>
+      <div id="home-authors" class="circles"></div>
+      <div class="sec-head"><h2>Gêneros</h2><span id="n-generos" class="muted"></span></div>
+      <div id="home-genres" class="circles"></div>
+    </section>
+
+    <!-- AUTOR / GÊNERO -->
+    <section id="view-shelf" class="view">
+      <div class="shelf-head">
+        <div id="shelf-pic" class="circle big"></div>
+        <div><h2 id="shelf-name"></h2><p id="shelf-count" class="muted"></p><p id="shelf-desc" class="muted small"></p></div>
+      </div>
+      <div id="shelf-list" class="grid"></div>
+    </section>
+
+    <!-- CATÁLOGO -->
+    <section id="view-list" class="view">
+      <label class="search"><svg><use href="#i-search"/></svg><input id="search" type="search" placeholder="Título, autor, ISBN…" aria-label="Buscar no catálogo"></label>
+      <details class="filters" id="filters">
+        <summary>Filtros e ordem <span id="filter-count" class="badge hidden"></span></summary>
+        <div class="grid2">
+          <label>Autor <select id="f-autor"></select></label>
+          <label>Gênero <select id="f-genero"></select></label>
+          <label>Leitura <select id="f-status">
+            <option value="">Todos</option>
+            <option value="lendo">Estou lendo</option>
+            <option value="lido">Lidos por mim</option>
+            <option value="naolido">Não lidos por mim</option>
+            <option value="emprestado">Emprestados</option>
+            <option value="disponivel">Na estante (não emprestados)</option>
+          </select></label>
+          <label>Estante <select id="f-local"></select></label>
+          <label>Dono <select id="f-dono"></select></label>
+          <label>Ordenar por <select id="f-sort">
+            <option value="titulo">Título</option>
+            <option value="autores">Autor</option>
+            <option value="ano">Ano</option>
+            <option value="editora">Editora</option>
+            <option value="genero">Gênero</option>
+            <option value="cadastrado_em">Data de cadastro</option>
+          </select></label>
+        </div>
+        <div class="row">
+          <button type="button" id="f-dir" class="small">Crescente</button>
+          <button type="button" id="f-clear" class="small">Limpar filtros</button>
+        </div>
+      </details>
+      <p id="list-count" class="muted"></p>
+      <div id="book-list" class="grid"></div>
+    </section>
+
+    <!-- EMPRÉSTIMOS -->
+    <section id="view-loans" class="view">
+      <label class="inline"><input type="checkbox" id="show-returned"> Mostrar devolvidos</label>
+      <ul id="loan-list" class="loans"></ul>
+    </section>
+
+    <!-- ADICIONAR -->
+    <section id="view-add" class="view">
+      <p class="eyebrow">Câmera escâner</p>
+      <div id="cam-box">
+        <video id="cam" playsinline muted autoplay></video>
+        <div class="cam-guide"></div>
+        <button type="button" id="cam-idle" class="cam-idle"><svg><use href="#i-scan"/></svg><span>Toque para escanear o código de barras</span></button>
+      </div>
+      <div id="reader"></div>
+      <div class="cam-ctrl">
+        <button id="btn-scan" class="round" aria-label="Escanear código"><svg><use href="#i-scan"/></svg></button>
+        <button id="btn-switch" type="button" class="round hidden" aria-label="Trocar câmera"><svg><use href="#i-switch"/></svg></button>
+        <span class="grow"></span>
+        <label class="round" aria-label="Foto do código de barras" title="Foto do código"><svg><use href="#i-camera"/></svg>
+          <input id="file-barcode" type="file" accept="image/*" capture="environment" hidden>
+        </label>
+      </div>
+      <form id="form-isbn" class="isbn-row">
+        <input id="isbn-input" inputmode="numeric" placeholder="Digite o ISBN" autocomplete="off" aria-label="ISBN">
+        <button type="submit" class="ic-btn" aria-label="Buscar ISBN"><svg><use href="#i-search"/></svg></button>
+      </form>
+      <p id="lookup-status" class="muted"></p>
+
+      <form id="form-book" class="card hidden">
+        <div class="book-head">
+          <div class="cover-box">
+            <img id="cover-preview" alt="Capa">
+            <label class="button small">Fotografar capa
+              <input id="file-cover" type="file" accept="image/*" capture="environment" hidden>
+            </label>
+            <button type="button" id="btn-find-cover" class="small">Procurar capa</button>
+          </div>
+          <div class="grow">
+            <label>ISBN <input name="isbn" readonly></label>
+            <label>Título <input name="titulo" required></label>
+            <label>Subtítulo <input name="subtitulo"></label>
+          </div>
+        </div>
+        <div id="cover-options"></div>
+        <label>Autores <input name="autores"></label>
+        <div class="row">
+          <label class="grow">Editora <input name="editora"></label>
+          <label class="w5">Ano <input name="ano" inputmode="numeric"></label>
+          <label class="w5">Páginas <input name="paginas" inputmode="numeric"></label>
+        </div>
+        <label>Assuntos <input name="assuntos"></label>
+        <label>Sinopse <textarea name="sinopse" rows="3"></textarea></label>
+        <div class="row">
+          <label class="grow">Gênero <input name="genero" list="dl-genero"></label>
+          <label class="grow">Dono <input name="dono" list="dl-dono"></label>
+        </div>
+        <label>Onde está (estante, caixa…) <input name="localizacao" list="dl-local"></label>
+        <fieldset class="readers">
+          <legend>Quem já leu</legend>
+          <div id="readers"></div>
+          <div class="row">
+            <button type="button" id="btn-i-reading" class="small">Estou lendo</button>
+            <button type="button" id="btn-i-read" class="small">Eu li</button>
+            <button type="button" id="btn-add-reader" class="small">Adicionar leitor</button>
+          </div>
+        </fieldset>
+        <input type="hidden" name="leituras">
+        <datalist id="dl-genero"></datalist><datalist id="dl-dono"></datalist>
+        <datalist id="dl-local"></datalist><datalist id="dl-leitor"></datalist>
+        <label>Notas <textarea name="notas" rows="2"></textarea></label>
+        <input type="hidden" name="capa">
+        <input type="hidden" name="fonte">
+        <input type="hidden" name="cadastrado_em">
+        <div class="row">
+          <button type="button" id="btn-cancel">Cancelar</button>
+          <button type="submit" class="primary grow">Salvar na planilha</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <nav class="bottom" aria-label="Navegação">
+    <a href="#catalogo" data-nav="list"><svg><use href="#i-books"/></svg><span>Catálogo</span></a>
+    <a href="#adicionar" class="fab" aria-label="Adicionar livro"><svg><use href="#i-plus"/></svg></a>
+    <a href="#emprestimos" data-nav="loans"><svg><use href="#i-loan"/></svg><span>Empréstimos</span></a>
+  </nav>
+
+  <!-- Menu -->
+  <dialog id="dlg-menu" class="drawer">
+    <nav>
+      <a href="#inicio"><svg><use href="#i-home"/></svg>Início</a>
+      <a href="#catalogo"><svg><use href="#i-books"/></svg>Catálogo</a>
+      <a href="#emprestimos"><svg><use href="#i-loan"/></svg>Empréstimos</a>
+      <a href="#adicionar"><svg><use href="#i-plus"/></svg>Adicionar livro</a>
+      <button id="btn-config"><svg><use href="#i-gear"/></svg>Configurações</button>
+      <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
+    </nav>
+    <p class="muted small">Meus Livros <span id="ver">v9 (prévia)</span></p>
+  </dialog>
+
+  <!-- Detalhe do livro -->
+  <dialog id="dlg-book">
+    <div id="dlg-book-body"></div>
+    <form id="form-lend" class="card">
+      <h3>Emprestar</h3>
+      <label>Para quem <input name="pessoa" required></label>
+      <label>Contato <input name="contato" placeholder="telefone ou e-mail"></label>
+      <div class="row">
+        <label class="grow">Data <input name="data_emprestimo" type="date" required></label>
+        <label class="grow">Devolver até <input name="devolver_ate" type="date"></label>
+      </div>
+      <button type="submit" class="primary">Registrar empréstimo</button>
+    </form>
+    <div class="row">
+      <button id="btn-edit">Editar</button>
+      <button id="btn-delete" class="danger">Excluir</button>
+      <button id="btn-close" class="grow">Fechar</button>
+    </div>
+  </dialog>
+
+  <!-- Configurações -->
+  <dialog id="dlg-config">
+    <form method="dialog" id="form-config">
+      <h3>Configurações</h3>
+      <p class="muted">Cole o endereço do App da Web do Apps Script e a chave que você definiu no script.</p>
+      <label>URL do Apps Script <input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
+      <label>Chave <input name="token" type="password"></label>
+      <label>Seu nome (para marcar "lido por mim") <input name="nome" placeholder="Alfredo"></label>
+      <div class="row">
+        <button value="cancel">Cancelar</button>
+        <button value="save" class="primary grow">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+</body>
+</html>
