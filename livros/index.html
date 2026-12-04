@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=28" defer></script>
+  <script src="app.js?v=29" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -49,6 +49,7 @@
   <main>
     <!-- INÍCIO -->
     <section id="view-home" class="view">
+      <button type="button" id="hello" class="hello" aria-label="Trocar usuário nas configurações"><span class="av"></span><span>Olá, <b></b></span></button>
       <div class="seg" role="tablist">
         <button role="tab" data-shelf="lidos">Já li</button>
         <button role="tab" data-shelf="lendo" class="active">Lendo</button>
@@ -147,46 +148,46 @@
       <p id="lookup-status" class="muted"></p>
 
       <form id="form-book" class="card hidden">
-        <div class="book-head">
-          <div class="cover-box">
-            <img id="cover-preview" alt="Capa">
-            <label class="button small">Fotografar capa
+        <div class="cover-edit">
+          <img id="cover-preview" alt="Capa">
+          <div class="cover-acts">
+            <label class="round" aria-label="Fotografar capa" title="Fotografar capa"><svg><use href="#i-camera"/></svg>
               <input id="file-cover" type="file" accept="image/*" capture="environment" hidden>
             </label>
-            <button type="button" id="btn-find-cover" class="small">Procurar capa na internet</button>
-          </div>
-          <div class="grow">
-            <label>ISBN <input name="isbn" readonly></label>
-            <label>Título <input name="titulo" required></label>
-            <label>Subtítulo <input name="subtitulo"></label>
+            <button type="button" id="btn-find-cover" class="round" aria-label="Procurar capa na internet" title="Procurar capa na internet"><svg><use href="#i-search"/></svg></button>
           </div>
         </div>
         <div id="cover-options"></div>
+        <h4 class="fs">Dados do livro</h4>
+        <label>ISBN <input name="isbn" readonly></label>
+        <label>Título <input name="titulo" required></label>
+        <label>Subtítulo <input name="subtitulo"></label>
         <label>Autores <input name="autores"></label>
         <div class="row">
           <label class="grow">Editora <input name="editora"></label>
           <label class="w5">Ano <input name="ano" inputmode="numeric"></label>
           <label class="w5">Páginas <input name="paginas" inputmode="numeric"></label>
         </div>
-        <label>Assuntos <input name="assuntos"></label>
-        <label>Sinopse <textarea name="sinopse" rows="3"></textarea></label>
         <div class="row">
           <label class="grow">Gênero <input name="genero" list="dl-genero"></label>
-          <label class="grow">Dono <input name="dono" list="dl-dono"></label>
+          <label class="grow">Assuntos <input name="assuntos"></label>
         </div>
+        <label>Sinopse <textarea name="sinopse" rows="4"></textarea></label>
+        <h4 class="fs">No acervo</h4>
         <div class="row">
-          <label class="grow">Onde está (estante, caixa…) <input name="localizacao" list="dl-local"></label>
-          <label class="num">Exemplares <input name="exemplares" type="number" min="1" inputmode="numeric" placeholder="1"></label>
+          <label class="grow">Dono <input name="dono" list="dl-dono"></label>
+          <label class="w5">Exemplares <input name="exemplares" type="number" min="1" inputmode="numeric" placeholder="1"></label>
         </div>
+        <label>Onde está (estante, caixa…) <input name="localizacao" list="dl-local"></label>
         <label class="inline"><input type="checkbox" id="f-isvol"> Faz parte de uma obra em volumes</label>
         <div id="vol-fields" class="row hidden">
           <label class="grow">Obra <input name="obra" list="dl-obra" placeholder="Nome da obra"></label>
-          <label class="num">Volume <input name="volume" type="number" min="1" inputmode="numeric"></label>
-          <label class="num">De <input name="volumes" type="number" min="1" inputmode="numeric" placeholder="total"></label>
+          <label class="w4">Volume <input name="volume" type="number" min="1" inputmode="numeric"></label>
+          <label class="w4">De <input name="volumes" type="number" min="1" inputmode="numeric" placeholder="total"></label>
         </div>
         <datalist id="dl-obra"></datalist>
+        <h4 class="fs">Leituras</h4>
         <fieldset class="readers">
-          <legend>Quem já leu</legend>
           <div id="readers"></div>
           <div class="row">
             <button type="button" id="btn-i-reading" class="small">Estou lendo</button>
@@ -227,7 +228,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v28</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v29</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->

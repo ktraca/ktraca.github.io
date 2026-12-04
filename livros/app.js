@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v28 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v29 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -660,6 +660,9 @@ let serverHasObra = null;
 let serverUser = null;
 const myLoan = l => !l.por || norm(l.por) === norm(myName());
 function showWho() {
+  const nm = myName();
+  $('#hello .av').textContent = nm.slice(0, 1).toUpperCase();
+  $('#hello b').textContent = nm;
   const el = $('#who'); if (!el) return;
   el.textContent = `Usando como ${myName()}` + (serverUser ? '' : serverUser === '' ? ' (chave geral)' : '');
 }
@@ -1394,11 +1397,13 @@ $('#img-q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); runI
 $('#img-use').onclick = () => { const u = $('#img-url').value.trim(); if (/^https?:\/\//i.test(u)) chooseImg(u); else toast('Cole um endereço que comece com https://'); };
 $('#img-reset').onclick = () => chooseImg('');
 $('#dlg-img').addEventListener('close', () => { pickCtx = null; });
+$('#hello').onclick = () => openConfig();
 $('#btn-config').onclick = () => { $('#dlg-menu').close(); openConfig(); };
 $('#dlg-config').addEventListener('close', () => {
   if ($('#dlg-config').returnValue !== 'save') return;
   const f = $('#form-config');
   localStorage.setItem('livros.cfg', JSON.stringify({ url: f.elements.url.value.trim(), token: f.elements.token.value, nome: f.elements.nome.value.trim() || 'Alfredo' }));
+  showWho();
   loadAll();
 });
 

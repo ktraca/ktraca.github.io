@@ -295,3 +295,19 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(
 .row .num { width: 96px; flex: none; }
 .copy-ask { display: block; padding: 12px 14px; border-radius: 12px; background: var(--card); box-shadow: var(--shadow); color: var(--ink); }
 .copy-ask .row { margin-top: 10px; }
+
+/* v29: tela Editar */
+#form-book label { font-size: .78rem; }
+#form-book input:not([type=checkbox]), #form-book textarea { font-size: 15px; padding: 9px 10px; }
+#form-book .row { flex-wrap: nowrap; gap: 8px; }
+#form-book .row > label { min-width: 0; }
+#form-book .w5 { width: 5.6em; flex: none; }
+#form-book .w4 { width: 4.6em; flex: none; }
+#form-book .fs { margin: 14px 0 2px; padding-top: 10px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #888); font-weight: 600; }
+.cover-edit { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.cover-edit img { width: 150px; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; background: var(--accent-2); }
+.cover-acts { display: flex; gap: 14px; }
+#form-book .cover-acts .round { margin: 0; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border-radius: 50%; cursor: pointer; border: 1px solid var(--line, rgba(127,127,127,.3)); background: var(--card, transparent); color: inherit; }
+.cover-acts .round svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hello { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 10px; padding: 4px 12px 4px 4px; border-radius: 999px; border: 1px solid var(--line, rgba(127,127,127,.3)); background: var(--card, transparent); color: inherit; font: inherit; font-size: .9rem; cursor: pointer; }
+.hello .av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: .8rem; }
