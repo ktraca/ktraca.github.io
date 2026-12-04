@@ -231,3 +231,8 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(
 .grid3 .ph-cover { font-size: .78rem; padding: 7px; }
 .see-all { display: block; margin: 14px auto 0; background: none; border: 1px solid var(--line); border-radius: 99px; padding: 8px 18px; min-height: 40px; font-size: .9rem; }
 @media (prefers-reduced-motion: reduce) { .pager { transition: none; } }
+
+/* Tela Editar: só o formulário */
+#view-add.edit .scan-part { display: none; }
+#view-add.edit #form-book { margin-top: 4px; }
+#view-add.edit #lookup-status:empty { display: none; }
