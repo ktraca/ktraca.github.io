@@ -283,7 +283,7 @@ function fillDatalists() {
 function fillForm(book) {
   const f = $('#form-book');
   for (const el of f.elements) if (el.name) el.value = book[el.name] ?? '';
-  if (!book.dono && !state.livros.some(b => b.isbn === book.isbn)) f.elements.dono.value = myName();
+  if (!book.dono && !state.livros.some(b => b.isbn === book.isbn)) f.elements.dono.value = DONO_PADRAO;
   if (!book.genero && book.assuntos) f.elements.genero.value = book.assuntos.split(';')[0].trim();
   $('#readers').innerHTML = '';
   parseReaders(book.leituras).forEach(r => addReaderRow(r));
@@ -351,7 +351,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v14 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v15 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -624,6 +624,8 @@ function groups(keyFn) {
   return [...m.values()].sort((a, b) => b.books.length - a.books.length || a.name.localeCompare(b.name, 'pt-BR'));
 }
 const authorGroups = () => groups(authorsOf);
+const DONO_PADRAO = 'Marina';
+const publisherGroups = () => groups(b => b.editora && !/^n[ãa]o definid/i.test(String(b.editora).trim()) ? [String(b.editora).trim()] : []);
 const genreGroups = () => groups(b => b.genero ? [String(b.genero).trim()] : []);
 
 function renderHome() {
@@ -647,15 +649,17 @@ function renderHome() {
       : `<p class="empty">${!L.length ? 'Seu catálogo está vazio. Toque no + para adicionar o primeiro livro.' : EMPTY[k]}</p>`;
   });
   syncPager(false);
-  const A = authorGroups(), G = genreGroups();
+  const A = authorGroups(), P = publisherGroups(), G = genreGroups();
   $('#n-autores').textContent = A.length ? A.length : '';
+  $('#n-editoras').textContent = P.length ? P.length : '';
   $('#n-generos').textContent = G.length ? G.length : '';
   $('#home-authors').innerHTML = A.length ? A.map(a => personHtml('autor', a)).join('') : '<p class="empty">Os autores aparecem aqui.</p>';
+  $('#home-publishers').innerHTML = P.length ? P.map(p => personHtml('editora', p)).join('') : '<p class="empty">As editoras aparecem aqui.</p>';
   $('#home-genres').innerHTML = G.length ? G.map(g => personHtml('genero', g)).join('') : '<p class="empty">Preencha o gênero dos livros para vê-los aqui.</p>';
   observePhotos();
 }
 function circleInner(kind, g) {
-  if (kind === 'genero') {
+  if (kind !== 'autor') {
     const withCover = g.books.find(b => b.capa);
     return withCover ? `<img src="${esc(withCover.capa)}" alt="" loading="lazy">` : esc(initials(g.name));
   }
@@ -671,8 +675,8 @@ function personHtml(kind, g) {
 function renderShelf() {
   const r = route(); if (r.view !== 'shelf') return;
   const kind = r.kind, key = norm(r.name);
-  const g = (kind === 'autor' ? authorGroups() : genreGroups()).find(x => norm(x.name) === key) || { name: r.name, books: [] };
-  $('#title').textContent = kind === 'autor' ? 'Autor' : 'Gênero';
+  const g = ({ autor: authorGroups, editora: publisherGroups, genero: genreGroups }[kind]()).find(x => norm(x.name) === key) || { name: r.name, books: [] };
+  $('#title').textContent = { autor: 'Autor', editora: 'Editora', genero: 'Gênero' }[kind];
   $('#shelf-name').textContent = g.name;
   $('#shelf-count').textContent = `${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'} no seu acervo`;
   const pic = $('#shelf-pic');
@@ -883,7 +887,7 @@ const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', 
 const isEdit = () => location.hash === '#editar';
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
-  const m = h.match(/^(autor|genero)\/(.+)$/);
+  const m = h.match(/^(autor|genero|editora)\/(.+)$/);
   if (m) return { view: 'shelf', kind: m[1], name: m[2] };
   if (h === 'editar') return { view: 'add', edit: true };
   return { view: { catalogo: 'list', emprestimos: 'loans', adicionar: 'add' }[h] || 'home' };
@@ -998,6 +1002,22 @@ $('#btn-delete').onclick = async () => {
     persist(); render(); $('#dlg-book').close(); toast('Livro excluído');
   } catch (e) { toast('⚠️ ' + e.message); }
 };
+/* ---------- Tema claro/escuro ---------- */
+const darkNow = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+function syncTheme() {
+  const dark = darkNow();
+  $('#theme-ic').setAttribute('href', dark ? '#i-sun' : '#i-moon');
+  $('#theme-label').textContent = dark ? 'Tema claro' : 'Tema escuro';
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => m.content = dark ? '#1e1b17' : '#f4ecd8');
+}
+$('#btn-theme').onclick = () => {
+  const t = darkNow() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('livros.tema', t);
+  syncTheme();
+};
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', syncTheme);
+syncTheme();
 $('#btn-config').onclick = () => { $('#dlg-menu').close(); openConfig(); };
 $('#dlg-config').addEventListener('close', () => {
   if ($('#dlg-config').returnValue !== 'save') return;
