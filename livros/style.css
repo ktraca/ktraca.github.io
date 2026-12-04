@@ -269,3 +269,25 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(
 #view-add.edit .scan-part { display: none; }
 #view-add.edit #form-book { margin-top: 4px; }
 #view-add.edit #lookup-status:empty { display: none; }
+
+/* Obras em volumes */
+.bk .cv { position: relative; }
+.bk .cv .vol { position: absolute; top: 8px; left: 8px; padding: 3px 9px; border-radius: 99px; background: var(--accent); color: var(--on-accent);
+  font: 600 .72rem/1.3 var(--serif); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+#vol-fields .num { width: 74px; flex: none; }
+.volnav { display: flex; align-items: center; gap: 4px; margin: 0 -8px 8px; text-align: center; }
+.volnav b { display: block; font: 600 .95rem var(--display); }
+.volnav .dots { display: inline-flex; gap: 6px; margin-top: 4px; }
+.volnav .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.volnav .dots i.on { background: var(--ink); }
+.volnav .dots i.miss { background: none; box-shadow: inset 0 0 0 1px var(--muted); }
+.volnav .dots i.on.miss { box-shadow: inset 0 0 0 2px var(--ink); }
+.volnav .ic:disabled { opacity: .25; }
+.volnav .fwd svg { transform: scaleX(-1); }
+.missing { width: min(70%, 240px); aspect-ratio: 2/3; margin: 6px auto 16px; border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); }
+.missing .ph-cover { font-size: 1.4rem; padding: 18px; }
+.acts2 { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+#dlg-book-body.slide-l { animation: volL .28s ease; }
+#dlg-book-body.slide-r { animation: volR .28s ease; }
+@keyframes volL { from { transform: translateX(40px); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes volR { from { transform: translateX(-40px); opacity: .3; } to { transform: none; opacity: 1; } }
