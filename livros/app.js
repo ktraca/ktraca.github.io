@@ -56,6 +56,7 @@ async function loadAll() {
   try {
     const data = await api('list');
     state.livros = data.livros; state.emprestimos = data.emprestimos;
+    syncImages(data.imagens);
     if (data.livros.length && !('leituras' in data.livros[0]))
       toast('⚠️ Atualize o script da planilha para salvar dono, gênero e leituras.', 6000);
     localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
@@ -351,7 +352,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v19 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v20 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -659,6 +660,8 @@ function renderHome() {
   observePhotos();
 }
 function circleInner(kind, g) {
+  const cu = customImg(kind, g.name);
+  if (cu) return `<img${kind === 'editora' ? ' class="logo"' : ''} src="${esc(cu)}" alt="" loading="lazy">`;
   if (kind === 'editora') {
     const lg = logoCache()[norm(g.name)];
     if (lg && lg.u) return `<img class="logo" src="${esc(lg.u)}" alt="" loading="lazy">`;
@@ -670,9 +673,16 @@ function circleInner(kind, g) {
   const p = photoCache()[norm(g.name)];
   return p && p.u ? `<img src="${esc(p.u)}" alt="" loading="lazy">` : esc(initials(g.name));
 }
+function circleAttrs(kind, name) {
+  const cu = customImg(kind, name);
+  const logo = kind === 'editora' && (cu || logoCache()[norm(name)]?.u);
+  return `class="circle${logo ? ' has-logo' : ''}"` +
+    (kind === 'autor' ? (cu ? '' : ` data-photo="${esc(name)}"`) : ` style="background:${tone(name)};color:#f6efe0"`) +
+    (kind === 'editora' && !cu ? ` data-logo="${esc(name)}"` : '');
+}
 function personHtml(kind, g) {
   return `<a class="person" href="#${kind}/${encodeURIComponent(g.name)}">
-    <div class="circle${kind === 'editora' && logoCache()[norm(g.name)]?.u ? ' has-logo' : ''}" ${kind === 'autor' ? `data-photo="${esc(g.name)}"` : `style="background:${tone(g.name)};color:#f6efe0"`}${kind === 'editora' ? ` data-logo="${esc(g.name)}"` : ''}>${circleInner(kind, g)}</div>
+    <div ${circleAttrs(kind, g.name)}>${circleInner(kind, g)}</div>
     <span>${esc(g.name)}</span><small>${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'}</small></a>`;
 }
 
@@ -683,12 +693,10 @@ function renderShelf() {
   $('#title').textContent = { autor: 'Autor', editora: 'Editora', genero: 'Gênero' }[kind];
   $('#shelf-name').textContent = g.name;
   $('#shelf-count').textContent = `${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'} no seu acervo`;
-  const pic = $('#shelf-pic');
-  pic.removeAttribute('data-photo'); pic.removeAttribute('data-logo'); pic.removeAttribute('data-obs'); pic.removeAttribute('style'); pic.dataset.done = '';
-  pic.classList.toggle('has-logo', kind === 'editora' && !!logoCache()[key]?.u);
-  if (kind === 'autor') pic.dataset.photo = g.name; else pic.style.cssText = `background:${tone(g.name)};color:#f6efe0`;
-  if (kind === 'editora') pic.dataset.logo = g.name;
-  pic.innerHTML = circleInner(kind, g);
+  const old = $('#shelf-pic'), tmp = document.createElement('div');
+  tmp.innerHTML = `<button type="button" id="shelf-pic" ${circleAttrs(kind, g.name).replace('class="circle', 'class="circle big')} aria-label="Trocar imagem">${circleInner(kind, g)}</button>`;
+  const pic = tmp.firstElementChild; old.replaceWith(pic);
+  pic.onclick = () => openImgPicker(kind, g.name);
   const desc = kind === 'autor' ? photoCache()[key]?.d : '';
   $('#shelf-desc').textContent = desc || '';
   const books = [...g.books].sort((a, b) => String(a.ano || '9999').localeCompare(String(b.ano || '9999')) || a.titulo.localeCompare(b.titulo, 'pt-BR'));
@@ -797,7 +805,7 @@ async function runPhotos() {
   photoBusy = false;
 }
 const photoObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
-  if (e.isIntersecting) { photoObs.unobserve(e.target); queuePhoto(e.target.dataset.photo); }
+  if (e.isIntersecting) { photoObs.unobserve(e.target); if (e.target.dataset.photo) queuePhoto(e.target.dataset.photo); }
 }), { rootMargin: '0px 200px' }) : null;
 function observePhotos() {
   observeLogos();
@@ -860,7 +868,7 @@ async function runLogos() {
   logoBusy = false;
 }
 const logoObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
-  if (e.isIntersecting) { logoObs.unobserve(e.target); queueLogo(e.target.dataset.logo); }
+  if (e.isIntersecting) { logoObs.unobserve(e.target); if (e.target.dataset.logo) queueLogo(e.target.dataset.logo); }
 }), { rootMargin: '0px 200px' }) : null;
 function observeLogos() {
   document.querySelectorAll('[data-logo]').forEach(el => {
@@ -868,6 +876,110 @@ function observeLogos() {
     el.dataset.obs = 1;
     if (logoObs) logoObs.observe(el); else queueLogo(el.dataset.logo);
   });
+}
+
+/* ---------- Imagens escolhidas à mão (autor, editora, gênero) ---------- */
+const IMG_KEY = 'livros.imagens';
+let _imgs = null; // { 'editora:nome': { tipo, nome, url, pend } }
+const imgStore = () => _imgs || (_imgs = JSON.parse(localStorage.getItem(IMG_KEY) || '{}'));
+const saveImgStore = () => { try { localStorage.setItem(IMG_KEY, JSON.stringify(_imgs)); } catch { } };
+const imgKey = (kind, name) => kind + ':' + norm(name);
+const customImg = (kind, name) => imgStore()[imgKey(kind, name)]?.url || '';
+let imgServer = null; // null = desconhecido, false = script antigo, true = ok
+function syncImages(list) {
+  if (!Array.isArray(list)) { imgServer = false; return; }
+  imgServer = true;
+  const st = imgStore(), pend = Object.values(st).filter(x => x.pend);
+  _imgs = {};
+  for (const x of list) if (x.url) _imgs[imgKey(x.tipo, x.nome)] = { tipo: x.tipo, nome: x.nome, url: x.url };
+  for (const x of pend) { _imgs[imgKey(x.tipo, x.nome)] = x; pushImage(x); }
+  for (const k in _imgs) if (!_imgs[k].url) delete _imgs[k];
+  saveImgStore();
+}
+async function pushImage(x) {
+  try {
+    await api('saveImage', { imagem: { tipo: x.tipo, nome: x.nome, url: x.url } });
+    const cur = imgStore()[imgKey(x.tipo, x.nome)]; if (cur) delete cur.pend; saveImgStore();
+    imgServer = true; return true;
+  } catch (e) {
+    if (/desconhecida/i.test(e.message)) imgServer = false;
+    return false;
+  }
+}
+async function setCustomImg(kind, name, url) {
+  const x = { tipo: kind, nome: name, url, pend: true };
+  imgStore()[imgKey(kind, name)] = x; saveImgStore();
+  render();
+  const ok = await pushImage(x);
+  if (!url) { delete imgStore()[imgKey(kind, name)]; saveImgStore(); }
+  toast(ok ? (url ? 'Imagem salva na planilha' : 'Imagem automática restaurada')
+    : imgServer === false ? '⚠️ Salva só neste aparelho. Atualize o script da planilha para valer em todos.' : '⚠️ Salva neste aparelho; envio à planilha falhou.', ok ? 2500 : 6000);
+}
+
+async function searchImages(q, kind) {
+  const enc = encodeURIComponent(q), out = [];
+  const add = (u, src) => { if (u && !out.some(o => o.u === u)) out.push({ u, src }); };
+  const jobs = [
+    (async () => { // Wikidata: logo (P154) e imagem (P18) das entidades mais próximas
+      const s = await getJson(`${WD}&action=wbsearchentities&language=pt&uselang=pt&limit=5&search=${encodeURIComponent(q.replace(/\s+logo$/i, ''))}`);
+      const ids = (s?.search || []).map(x => x.id); if (!ids.length) return;
+      const d = await getJson(`${WD}&action=wbgetentities&props=claims&ids=${ids.join('|')}`);
+      for (const id of ids) {
+        const e = d?.entities?.[id];
+        for (const p of ['P154', 'P18', 'P158']) { const f = claimStr(e, p); if (f) add(`https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(f.replace(/ /g, '_'))}?width=320`, 'Wikidata'); }
+        const site = claimStr(e, 'P856');
+        if (site) try { const h = new URL(site).hostname; add(`https://www.google.com/s2/favicons?domain=${h}&sz=256`, h); } catch { }
+      }
+    })(),
+    ...['pt', 'en'].map(lang => (async () => {
+      const d = await getJson(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${enc}&gsrlimit=8&prop=pageimages&piprop=thumbnail&pithumbsize=320`);
+      Object.values(d?.query?.pages || {}).sort((a, b) => a.index - b.index).forEach(p => p.thumbnail && add(p.thumbnail.source, 'Wikipédia'));
+    })()),
+    (async () => {
+      const d = await getJson(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrsearch=${enc}&gsrlimit=16&prop=imageinfo&iiprop=url&iiurlwidth=320`);
+      Object.values(d?.query?.pages || {}).sort((a, b) => a.index - b.index).forEach(p => p.imageinfo?.[0]?.thumburl && add(p.imageinfo[0].thumburl, 'Commons'));
+    })(),
+    (async () => {
+      const d = await getJson(`https://api.openverse.org/v1/images/?q=${enc}&page_size=16`);
+      (d?.results || []).forEach(r => add(r.thumbnail || r.url, 'Openverse'));
+    })()
+  ];
+  await Promise.all(jobs.map(j => j.catch(() => { })));
+  return out;
+}
+let pickCtx = null;
+function openImgPicker(kind, name) {
+  pickCtx = { kind, name };
+  const d = $('#dlg-img');
+  $('#img-title').textContent = name;
+  $('#img-q').value = kind === 'editora' ? `${name} logo` : kind === 'autor' ? name : `${name} livros`;
+  $('#img-url').value = '';
+  $('#img-reset').classList.toggle('hidden', !customImg(kind, name));
+  $('#img-grid').className = 'img-grid' + (kind === 'editora' ? ' contain' : '');
+  d.showModal();
+  runImgSearch();
+}
+async function runImgSearch() {
+  const q = $('#img-q').value.trim(); if (!q || !pickCtx) return;
+  const grid = $('#img-grid'), ctx = pickCtx;
+  grid.innerHTML = '<p class="muted">Buscando imagens…</p>';
+  const res = await searchImages(q, ctx.kind);
+  if (pickCtx !== ctx) return;
+  grid.innerHTML = res.length ? '' : '<p class="muted">Nada encontrado. Tente outras palavras ou cole o endereço de uma imagem.</p>';
+  for (const r of res) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'img-opt'; b.title = r.src;
+    b.innerHTML = `<img src="${esc(r.u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`;
+    b.querySelector('img').onerror = () => b.remove();
+    b.onclick = () => chooseImg(r.u);
+    grid.appendChild(b);
+  }
+}
+async function chooseImg(url) {
+  if (!pickCtx) return;
+  const { kind, name } = pickCtx;
+  $('#dlg-img').close();
+  await setCustomImg(kind, name, url);
 }
 
 /* ---------- Detalhe do livro ---------- */
@@ -1087,6 +1199,11 @@ $('#btn-theme').onclick = () => {
 };
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', syncTheme);
 syncTheme();
+$('#img-go').onclick = runImgSearch;
+$('#img-q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); runImgSearch(); } };
+$('#img-use').onclick = () => { const u = $('#img-url').value.trim(); if (/^https?:\/\//i.test(u)) chooseImg(u); else toast('Cole um endereço que comece com https://'); };
+$('#img-reset').onclick = () => chooseImg('');
+$('#dlg-img').addEventListener('close', () => { pickCtx = null; });
 $('#btn-config').onclick = () => { $('#dlg-menu').close(); openConfig(); };
 $('#dlg-config').addEventListener('close', () => {
   if ($('#dlg-config').returnValue !== 'save') return;

@@ -22,6 +22,8 @@ const COLS_LIVROS = ['isbn', 'titulo', 'subtitulo', 'autores', 'editora', 'ano',
   'dono', 'genero', 'leituras'];
 const COLS_EMPRESTIMOS = ['id', 'isbn', 'titulo', 'pessoa', 'contato', 'data_emprestimo',
   'devolver_ate', 'data_devolucao', 'notas'];
+const ABA_IMAGENS = 'Imagens';
+const COLS_IMAGENS = ['tipo', 'nome', 'url'];
 
 function doGet(e) {
   return handle_(e.parameter || {});
@@ -53,12 +55,14 @@ function route_(req) {
   switch (req.action) {
     case 'list':
       return { livros: readAll_(ABA_LIVROS, COLS_LIVROS),
-               emprestimos: readAll_(ABA_EMPRESTIMOS, COLS_EMPRESTIMOS) };
+               emprestimos: readAll_(ABA_EMPRESTIMOS, COLS_EMPRESTIMOS),
+               imagens: readAll_(ABA_IMAGENS, COLS_IMAGENS) };
     case 'saveBook': return saveBook_(req.book);
     case 'deleteBook': return deleteRow_(ABA_LIVROS, COLS_LIVROS, 'isbn', req.isbn);
     case 'lend': return lend_(req.loan);
     case 'returnLoan': return returnLoan_(req.id, req.date);
     case 'uploadCover': return uploadCover_(req.isbn, req.dataUrl);
+    case 'saveImage': return saveImage_(req.imagem);
     default: throw new Error('Ação desconhecida: ' + req.action);
   }
 }
@@ -101,6 +105,20 @@ function saveBook_(book) {
   if (row > 0) sh.getRange(row, 1, 1, COLS_LIVROS.length).setValues(values);
   else sh.appendRow(values[0]);
   return book;
+}
+
+// Imagem escolhida à mão para um autor, editora ou gênero. URL vazia apaga a escolha.
+function saveImage_(img) {
+  if (!img || !img.tipo || !img.nome) throw new Error('Tipo e nome obrigatórios');
+  const sh = sheet_(ABA_IMAGENS, COLS_IMAGENS);
+  const last = sh.getLastRow();
+  const vals = last < 2 ? [] : sh.getRange(2, 1, last - 1, 2).getDisplayValues();
+  const key = (t, n) => String(t) + '|' + String(n).trim().toLowerCase();
+  const i = vals.findIndex(r => key(r[0], r[1]) === key(img.tipo, img.nome));
+  if (!img.url) { if (i >= 0) sh.deleteRow(i + 2); return img; }
+  const row = [[String(img.tipo), String(img.nome), String(img.url)]];
+  if (i >= 0) sh.getRange(i + 2, 1, 1, 3).setValues(row); else sh.appendRow(row[0]);
+  return img;
 }
 
 function deleteRow_(name, cols, key, value) {
