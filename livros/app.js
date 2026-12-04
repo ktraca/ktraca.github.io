@@ -351,7 +351,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v15 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v16 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -659,6 +659,10 @@ function renderHome() {
   observePhotos();
 }
 function circleInner(kind, g) {
+  if (kind === 'editora') {
+    const lg = logoCache()[norm(g.name)];
+    if (lg && lg.u) return `<img class="logo" src="${esc(lg.u)}" alt="" loading="lazy">`;
+  }
   if (kind !== 'autor') {
     const withCover = g.books.find(b => b.capa);
     return withCover ? `<img src="${esc(withCover.capa)}" alt="" loading="lazy">` : esc(initials(g.name));
@@ -668,7 +672,7 @@ function circleInner(kind, g) {
 }
 function personHtml(kind, g) {
   return `<a class="person" href="#${kind}/${encodeURIComponent(g.name)}">
-    <div class="circle" ${kind === 'autor' ? `data-photo="${esc(g.name)}"` : `style="background:${tone(g.name)};color:#f6efe0"`}>${circleInner(kind, g)}</div>
+    <div class="circle${kind === 'editora' && logoCache()[norm(g.name)]?.u ? ' has-logo' : ''}" ${kind === 'autor' ? `data-photo="${esc(g.name)}"` : `style="background:${tone(g.name)};color:#f6efe0"`}${kind === 'editora' ? ` data-logo="${esc(g.name)}"` : ''}>${circleInner(kind, g)}</div>
     <span>${esc(g.name)}</span><small>${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'}</small></a>`;
 }
 
@@ -680,8 +684,10 @@ function renderShelf() {
   $('#shelf-name').textContent = g.name;
   $('#shelf-count').textContent = `${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'} no seu acervo`;
   const pic = $('#shelf-pic');
-  pic.removeAttribute('data-photo'); pic.removeAttribute('style'); pic.dataset.done = '';
+  pic.removeAttribute('data-photo'); pic.removeAttribute('data-logo'); pic.removeAttribute('data-obs'); pic.removeAttribute('style'); pic.dataset.done = '';
+  pic.classList.toggle('has-logo', kind === 'editora' && !!logoCache()[key]?.u);
   if (kind === 'autor') pic.dataset.photo = g.name; else pic.style.cssText = `background:${tone(g.name)};color:#f6efe0`;
+  if (kind === 'editora') pic.dataset.logo = g.name;
   pic.innerHTML = circleInner(kind, g);
   const desc = kind === 'autor' ? photoCache()[key]?.d : '';
   $('#shelf-desc').textContent = desc || '';
@@ -794,10 +800,73 @@ const photoObs = 'IntersectionObserver' in window ? new IntersectionObserver(es 
   if (e.isIntersecting) { photoObs.unobserve(e.target); queuePhoto(e.target.dataset.photo); }
 }), { rootMargin: '0px 200px' }) : null;
 function observePhotos() {
+  observeLogos();
   document.querySelectorAll('[data-photo]').forEach(el => {
     if (el.querySelector('img') || el.dataset.obs) return;
     el.dataset.obs = 1;
     if (photoObs) photoObs.observe(el); else queuePhoto(el.dataset.photo);
+  });
+}
+
+/* ---------- Logos das editoras (Wikidata, com ícone do site como reserva) ---------- */
+const LOGO_KEY = 'livros.logos';
+let _logos = null;
+const logoCache = () => _logos || (_logos = JSON.parse(localStorage.getItem(LOGO_KEY) || '{}'));
+const saveLogos = () => { try { localStorage.setItem(LOGO_KEY, JSON.stringify(_logos)); } catch { } };
+const PUBLISHER = /editora|editorial|publish|imprint|selo|livros|book|edicoes|edições|grupo editorial/;
+const WD = 'https://www.wikidata.org/w/api.php?format=json&origin=*';
+const claimStr = (e, p) => e?.claims?.[p]?.[0]?.mainsnak?.datavalue?.value;
+async function wikidataLogo(q) {
+  const s = await getJson(`${WD}&action=wbsearchentities&language=pt&uselang=pt&limit=6&search=${encodeURIComponent(q)}`);
+  const ids = (s?.search || []).map(x => x.id); if (!ids.length) return null;
+  const d = await getJson(`${WD}&action=wbgetentities&props=claims|descriptions&languages=pt|en&ids=${ids.join('|')}`);
+  const key = norm(q).replace(/\b(editora|editorial|livros)\b/g, '').trim();
+  for (const id of ids) {
+    const e = d?.entities?.[id]; if (!e) continue;
+    const desc = norm([e.descriptions?.pt?.value, e.descriptions?.en?.value].join(' '));
+    const label = norm((s.search.find(x => x.id === id) || {}).label || '');
+    if (!PUBLISHER.test(desc) || (key && !label.includes(key.split(' ')[0]))) continue;
+    const logo = claimStr(e, 'P154');
+    if (logo) return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(logo.replace(/ /g, '_'))}?width=240`;
+    const site = claimStr(e, 'P856');
+    if (site) { try { const u = `https://icons.duckduckgo.com/ip3/${new URL(site).hostname}.ico`; if (await imageExists(u)) return u; } catch { } }
+  }
+  return null;
+}
+async function findLogo(name) {
+  const base = String(name).replace(/^\s*editora\s+|\s+editora\s*$/i, '').trim();
+  const tries = [...new Set([name, base, base + ' editora'])];
+  for (const t of tries) { const u = await wikidataLogo(t); if (u && await imageExists(u)) return u; }
+  return null;
+}
+const logoQueue = []; let logoBusy = false;
+function queueLogo(name) {
+  const c = logoCache()[norm(name)];
+  if (c && (c.u || Date.now() - c.t < 7 * 864e5)) return;
+  if (!logoQueue.includes(name)) logoQueue.push(name);
+  runLogos();
+}
+async function runLogos() {
+  if (logoBusy) return; logoBusy = true;
+  while (logoQueue.length) {
+    const name = logoQueue.shift();
+    let u = null; try { u = await findLogo(name); } catch { }
+    logoCache()[norm(name)] = { u: u || '', t: Date.now() }; saveLogos();
+    if (u) document.querySelectorAll('[data-logo]').forEach(el => {
+      if (norm(el.dataset.logo) !== norm(name)) return;
+      el.classList.add('has-logo'); el.innerHTML = `<img class="logo" src="${esc(u)}" alt="">`;
+    });
+  }
+  logoBusy = false;
+}
+const logoObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) { logoObs.unobserve(e.target); queueLogo(e.target.dataset.logo); }
+}), { rootMargin: '0px 200px' }) : null;
+function observeLogos() {
+  document.querySelectorAll('[data-logo]').forEach(el => {
+    if (el.classList.contains('has-logo') || el.dataset.obs) return;
+    el.dataset.obs = 1;
+    if (logoObs) logoObs.observe(el); else queueLogo(el.dataset.logo);
   });
 }
 
