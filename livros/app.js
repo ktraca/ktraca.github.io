@@ -351,7 +351,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v13 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v14 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -536,7 +536,7 @@ async function saveBook(ev) {
     const i = state.livros.findIndex(b => b.isbn === saved.isbn);
     if (i >= 0) state.livros[i] = saved; else state.livros.push(saved);
     persist(); render(); toast('Livro salvo na planilha ✔️');
-    resetAdd();
+    if (isEdit()) { state.current = saved; setTimeout(() => go('#catalogo'), 700); } else resetAdd();
   } catch (e) { toast('⚠️ ' + e.message); } finally { btn.disabled = false; }
 }
 function resetAdd() {
@@ -880,24 +880,32 @@ function openConfig() {
 
 /* ---------- Navegação ---------- */
 const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar' };
+const isEdit = () => location.hash === '#editar';
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   const m = h.match(/^(autor|genero)\/(.+)$/);
   if (m) return { view: 'shelf', kind: m[1], name: m[2] };
+  if (h === 'editar') return { view: 'add', edit: true };
   return { view: { catalogo: 'list', emprestimos: 'loans', adicionar: 'add' }[h] || 'home' };
 }
 let editing = false;
 function show() {
   const r = route();
+  if (r.edit && !state.current) { location.replace('#catalogo'); return; }
+  const wasEdit = $('#view-add').classList.contains('edit');
+  if (wasEdit && !r.edit) resetAdd();
+  $('#view-add').classList.toggle('edit', !!r.edit);
+  $('#btn-save').textContent = r.edit ? 'Salvar alterações' : 'Salvar na planilha';
+  if (r.edit) { stopScan(); if ($('#form-book').classList.contains('hidden')) fillForm(state.current); }
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + r.view));
   document.querySelectorAll('nav.bottom [data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === r.view));
-  $('#title').textContent = TITLES[r.view] || '';
+  $('#title').textContent = r.edit ? 'Editar' : TITLES[r.view] || '';
   $('#btn-back').classList.toggle('hidden', r.view === 'home');
   for (const d of ['#dlg-menu', '#dlg-book']) if ($(d).open) $(d).close();
   if (r.view !== 'add') { stopScan(); editing = false; }
   if (r.view === 'shelf') renderShelf();
   if (r.view === 'home') syncPager(false);
-  if (r.view === 'add' && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
+  if (r.view === 'add' && !r.edit && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
   editing = false;
   window.scrollTo(0, 0);
 }
@@ -957,7 +965,7 @@ $('#cover-options').onclick = e => {
 };
 $('#form-isbn').onsubmit = e => { e.preventDefault(); handleIsbn($('#isbn-input').value); };
 $('#form-book').onsubmit = saveBook;
-$('#btn-cancel').onclick = resetAdd;
+$('#btn-cancel').onclick = () => isEdit() ? go('#catalogo') : resetAdd();
 $('#search').oninput = render;
 const saveFilters = () => {
   const fs = filterState();
@@ -978,8 +986,8 @@ $('#loan-list').onclick = e => { const id = e.target.dataset?.return; if (id) re
 $('#form-lend').onsubmit = lend;
 $('#btn-close').onclick = () => $('#dlg-book').close();
 $('#btn-edit').onclick = () => {
-  $('#dlg-book').close(); editing = true; go('#adicionar');
-  $('#lookup-status').textContent = 'Editando livro do acervo.'; fillForm(state.current);
+  $('#dlg-book').close();
+  $('#lookup-status').textContent = ''; fillForm(state.current); go('#editar');
 };
 $('#btn-delete').onclick = async () => {
   const b = state.current;
