@@ -352,7 +352,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v23 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v24 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -596,7 +596,7 @@ function fillSelect(sel, values, label) {
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
 }
 
-const SHELVES = { lidos: 'Já li', lendo: 'Lendo', quero: 'Quero ler', emprestimos: 'Empréstimos' };
+const SHELVES = { lidos: 'Já li', lendo: 'Lendo', quero: 'Quero ler', emprestimos: 'Emprestados' };
 let homeShelf = localStorage.getItem('livros.home') || 'lendo';
 const HOME_MAX = 6;
 function setShelf(k) {
@@ -741,15 +741,18 @@ function render() {
   const loans = state.emprestimos.filter(l => showAll || !l.data_devolucao)
     .sort((a, b) => (b.data_emprestimo || '').localeCompare(a.data_emprestimo || ''));
   const byIsbn = isbn => state.livros.find(b => b.isbn === isbn) || {};
-  $('#loan-list').innerHTML = loans.length ? loans.map(l => `<li>
-      <div class="cv">${coverHtml({ ...byIsbn(l.isbn), titulo: l.titulo })}</div>
-      <div class="grow"><div><b>${esc(l.titulo)}</b></div>
-      <div>Para ${esc(l.pessoa)} ${l.contato ? '· ' + esc(l.contato) : ''}</div>
-      <div class="muted">Emprestado em ${fmtDate(l.data_emprestimo)}${l.devolver_ate ? ' · devolver até ' + fmtDate(l.devolver_ate) : ''}</div>
-      ${l.data_devolucao ? `<span class="badge">Devolvido em ${fmtDate(l.data_devolucao)}</span>`
-        : `${isLate(l) ? '<span class="badge late">Atrasado</span>' : ''}
-           <div class="row"><button data-return="${esc(l.id)}" class="primary small">Marcar devolução</button></div>`}</div>
-    </li>`).join('') : '<p class="empty">Nenhum empréstimo em aberto.</p>';
+  $('#loan-list').innerHTML = loans.length ? '<div class="grid3">' + loans.map(l => {
+    const b = byIsbn(l.isbn);
+    return `<article class="bk loan" data-isbn="${esc(l.isbn)}" tabindex="0">
+      <div class="cv">${coverHtml({ ...b, titulo: l.titulo })}</div>
+      <div class="t">${esc(b.titulo || l.titulo)}</div>
+      <div class="a">Para ${esc(l.pessoa)}</div>
+      <div class="e">Desde ${fmtDate(l.data_emprestimo)}</div>
+      ${l.data_devolucao ? `<div class="y">Devolvido em ${fmtDate(l.data_devolucao)}</div>`
+        : `<div class="y${isLate(l) ? ' late' : ''}">${l.devolver_ate ? (isLate(l) ? 'Atrasado · ' : 'Até ') + fmtDate(l.devolver_ate) : 'Sem prazo'}</div>
+           <button type="button" class="ret" data-return="${esc(l.id)}">Marcar devolução</button>`}
+    </article>`;
+  }).join('') + '</div>' : '<p class="empty">Nenhum livro emprestado.</p>';
   renderHome();
   renderShelf();
 }
@@ -1170,7 +1173,7 @@ $('#btn-i-reading').onclick = iReading;
 $('#btn-i-want').onclick = iWant;
 $('#btn-add-reader').onclick = () => addReaderRow().querySelector('input').focus();
 $('#show-returned').onchange = render;
-$('#loan-list').onclick = e => { const id = e.target.dataset?.return; if (id) returnLoan(id); };
+$('#loan-list').onclick = e => { const id = e.target.closest('[data-return]')?.dataset.return; if (id) { e.stopPropagation(); returnLoan(id); } };
 $('#form-lend').onsubmit = lend;
 $('#btn-close').onclick = () => $('#dlg-book').close();
 $('#btn-edit').onclick = () => {
