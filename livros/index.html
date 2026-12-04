@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="stylesheet" href="style.css?v=28">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=27" defer></script>
+  <script src="app.js?v=28" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -174,7 +174,10 @@
           <label class="grow">Gênero <input name="genero" list="dl-genero"></label>
           <label class="grow">Dono <input name="dono" list="dl-dono"></label>
         </div>
-        <label>Onde está (estante, caixa…) <input name="localizacao" list="dl-local"></label>
+        <div class="row">
+          <label class="grow">Onde está (estante, caixa…) <input name="localizacao" list="dl-local"></label>
+          <label class="num">Exemplares <input name="exemplares" type="number" min="1" inputmode="numeric" placeholder="1"></label>
+        </div>
         <label class="inline"><input type="checkbox" id="f-isvol"> Faz parte de uma obra em volumes</label>
         <div id="vol-fields" class="row hidden">
           <label class="grow">Obra <input name="obra" list="dl-obra" placeholder="Nome da obra"></label>
@@ -224,7 +227,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small">Meus Livros <span id="ver">v27</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v28</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
@@ -257,8 +260,8 @@
       <h3>Configurações</h3>
       <p class="muted">Cole o endereço do App da Web do Apps Script e a chave que você definiu no script.</p>
       <label>URL do Apps Script <input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
-      <label>Chave <input name="token" type="password"></label>
-      <label>Seu nome (para marcar "lido por mim") <input name="nome" placeholder="Alfredo"></label>
+      <label>Sua chave (cada pessoa tem a sua) <input name="token" type="password"></label>
+      <label>Seu nome (preenchido pela chave, se ela for pessoal) <input name="nome" placeholder="Alfredo"></label>
       <div class="row">
         <button value="cancel">Cancelar</button>
         <button value="save" class="primary grow">Salvar</button>

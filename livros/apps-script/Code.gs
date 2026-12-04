@@ -6,6 +6,12 @@
  */
 
 const TOKEN = 'TROQUE-POR-UMA-SENHA-LONGA';
+// Uma chave para cada pessoa. Com a chave pessoal, o app já sabe quem está usando
+// (leituras e empréstimos ficam no nome dela). A chave TOKEN acima continua valendo.
+const USUARIOS = {
+  'TROQUE-PELA-CHAVE-DO-ALFREDO': 'Alfredo',
+  'TROQUE-PELA-CHAVE-DA-MARINA': 'Marina'
+};
 const PASTA_CAPAS = 'Capas do catálogo de livros';
 // Opcional: chave da API do Google Books (https://console.cloud.google.com > Credenciais).
 const GOOGLE_BOOKS_KEY = '';
@@ -19,9 +25,9 @@ const ABA_LIVROS = 'Livros';
 const ABA_EMPRESTIMOS = 'Empréstimos';
 const COLS_LIVROS = ['isbn', 'titulo', 'subtitulo', 'autores', 'editora', 'ano', 'paginas',
   'assuntos', 'sinopse', 'capa', 'fonte', 'localizacao', 'notas', 'cadastrado_em',
-  'dono', 'genero', 'leituras', 'obra', 'volume', 'volumes'];
+  'dono', 'genero', 'leituras', 'obra', 'volume', 'volumes', 'exemplares'];
 const COLS_EMPRESTIMOS = ['id', 'isbn', 'titulo', 'pessoa', 'contato', 'data_emprestimo',
-  'devolver_ate', 'data_devolucao', 'notas'];
+  'devolver_ate', 'data_devolucao', 'notas', 'por'];
 const ABA_IMAGENS = 'Imagens';
 const COLS_IMAGENS = ['tipo', 'nome', 'url'];
 
@@ -37,12 +43,14 @@ function doPost(e) {
 
 function handle_(req) {
   try {
-    if (req.token !== TOKEN) throw new Error('Chave inválida');
+    const pessoal = req.token && !/^TROQUE-/.test(req.token) && Object.prototype.hasOwnProperty.call(USUARIOS, req.token);
+    if (!pessoal && req.token !== TOKEN) throw new Error('Chave inválida');
+    const usuario = pessoal ? USUARIOS[req.token] : '';
     if (req.action === 'lookup') return json_({ ok: true, data: lookup_(String(req.isbn || '')) });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
-      return json_({ ok: true, data: route_(req) });
+      return json_({ ok: true, data: route_(req, usuario) });
     } finally {
       lock.releaseLock();
     }
@@ -51,15 +59,16 @@ function handle_(req) {
   }
 }
 
-function route_(req) {
+function route_(req, usuario) {
   switch (req.action) {
     case 'list':
       return { livros: readAll_(ABA_LIVROS, COLS_LIVROS),
                emprestimos: readAll_(ABA_EMPRESTIMOS, COLS_EMPRESTIMOS),
-               imagens: readAll_(ABA_IMAGENS, COLS_IMAGENS) };
+               imagens: readAll_(ABA_IMAGENS, COLS_IMAGENS),
+               usuario: usuario };
     case 'saveBook': return saveBook_(req.book);
     case 'deleteBook': return deleteRow_(ABA_LIVROS, COLS_LIVROS, 'isbn', req.isbn);
-    case 'lend': return lend_(req.loan);
+    case 'lend': if (usuario && req.loan) req.loan.por = usuario; return lend_(req.loan);
     case 'returnLoan': return returnLoan_(req.id, req.date);
     case 'uploadCover': return uploadCover_(req.isbn, req.dataUrl);
     case 'saveImage': return saveImage_(req.imagem);

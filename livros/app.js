@@ -56,7 +56,10 @@ async function loadAll() {
   try {
     const data = await api('list');
     state.livros = data.livros; state.emprestimos = data.emprestimos;
-    if (data.livros.length) serverHasObra = 'obra' in data.livros[0];
+    if (data.livros.length) serverHasObra = 'obra' in data.livros[0] && 'exemplares' in data.livros[0];
+    if (data.usuario && data.usuario !== cfg().nome) localStorage.setItem('livros.cfg', JSON.stringify({ ...cfg(), nome: data.usuario }));
+    serverUser = data.usuario || '';
+    showWho();
     syncImages(data.imagens);
     if (data.livros.length && !('leituras' in data.livros[0]))
       toast('⚠️ Atualize o script da planilha para salvar dono, gênero e leituras.', 6000);
@@ -301,6 +304,25 @@ function fillForm(book) {
   f.scrollIntoView({ behavior: 'smooth' });
 }
 
+function askCopy(existing) {
+  const st = $('#lookup-status');
+  $('#form-book').classList.add('hidden');
+  st.innerHTML = `<span class="copy-ask"><b>"${esc(existing.titulo)}" já está no acervo.</b> É mais um exemplar?
+    <span class="row"><button type="button" class="primary small" data-copy="1">Sim, mais um exemplar</button>
+    <button type="button" class="small" data-copy="0">Não, só abrir o cadastro</button></span></span>`;
+  st.onclick = e => {
+    const b = e.target.closest('[data-copy]'); if (!b) return;
+    st.onclick = null;
+    if (b.dataset.copy === '1') {
+      const n = (parseInt(existing.exemplares, 10) || 1) + 1;
+      const donos = String(existing.dono || '').split(/\s*;\s*/).filter(Boolean);
+      if (!donos.some(d => norm(d) === norm(myName()))) donos.push(myName());
+      fillForm({ ...existing, exemplares: String(n), dono: donos.join('; ') });
+      st.textContent = `Agora são ${n} exemplares. Confira e toque em salvar.`;
+    } else { fillForm(existing); st.textContent = 'Você pode editar os dados deste livro.'; }
+  };
+}
+
 async function handleIsbn(raw) {
   const isbn = normalizeIsbn(raw);
   if (!isbn) { toast('ISBN inválido: ' + raw); return; }
@@ -308,8 +330,7 @@ async function handleIsbn(raw) {
   $('#isbn-input').value = isbn;
   const existing = state.livros.find(b => b.isbn === isbn);
   if (existing) {
-    $('#lookup-status').textContent = 'Este livro já está no acervo. Você pode editar os dados.';
-    fillForm(existing); return;
+    askCopy(existing); return;
   }
   fillForm({ isbn });
   fillForm(await lookup(isbn));
@@ -398,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v27 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v28 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -584,7 +605,7 @@ async function saveBook(ev) {
     const i = state.livros.findIndex(b => b.isbn === saved.isbn);
     if (i >= 0) state.livros[i] = saved; else state.livros.push(saved);
     persist(); render(); pendingVol = null;
-    toast(book.obra && serverHasObra === false ? '⚠️ Salvo, mas atualize o script da planilha para guardar obra e volume.' : 'Livro salvo na planilha ✔️', book.obra && serverHasObra === false ? 6000 : 2500);
+    toast((book.obra || +book.exemplares > 1) && serverHasObra === false ? '⚠️ Salvo, mas atualize o script da planilha para guardar obra e volume.' : 'Livro salvo na planilha ✔️', (book.obra || +book.exemplares > 1) && serverHasObra === false ? 6000 : 2500);
     if (isEdit()) { state.current = saved; setTimeout(() => go('#catalogo'), 700); } else resetAdd();
   } catch (e) { toast('⚠️ ' + e.message); } finally { btn.disabled = false; }
 }
@@ -636,6 +657,12 @@ function collapseWorks(list) {
 }
 let pendingVol = null;   // obra/volume a aplicar no próximo livro adicionado
 let serverHasObra = null;
+let serverUser = null;
+const myLoan = l => !l.por || norm(l.por) === norm(myName());
+function showWho() {
+  const el = $('#who'); if (!el) return;
+  el.textContent = `Usando como ${myName()}` + (serverUser ? '' : serverUser === '' ? ' (chave geral)' : '');
+}
 
 function bookCard(b, opts = {}) {
   const l = openLoan(b.isbn);
@@ -705,7 +732,7 @@ function renderHome() {
   const read = L.filter(readByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
   document.querySelectorAll('.seg [data-shelf]').forEach(t => {
     const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
-    const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read), emprestimos: state.emprestimos.filter(l => !l.data_devolucao) }[t.dataset.shelf].length;
+    const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read), emprestimos: state.emprestimos.filter(l => !l.data_devolucao && myLoan(l)) }[t.dataset.shelf].length;
     t.innerHTML = `${sh}<span class="count">${n || ''}</span>`;
   });
   const lists = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read) };
@@ -808,7 +835,7 @@ function render() {
   $('#book-list').innerHTML = shown.map(b => bookCard(b)).join('');
 
   const showAll = $('#show-returned').checked;
-  const loans = state.emprestimos.filter(l => showAll || !l.data_devolucao)
+  const loans = state.emprestimos.filter(l => myLoan(l) && (showAll || !l.data_devolucao))
     .sort((a, b) => (b.data_emprestimo || '').localeCompare(a.data_emprestimo || ''));
   const byIsbn = isbn => state.livros.find(b => b.isbn === isbn) || {};
   $('#loan-list').innerHTML = loans.length ? '<div class="grid3">' + loans.map(l => {
@@ -1088,7 +1115,7 @@ function openBook(isbn) {
   const details = [
     b.subtitulo && `<p><b>${esc(b.subtitulo)}</b></p>`,
     b.sinopse ? `<p class="sinopse">${esc(b.sinopse)}</p>` : '<p class="muted"><i>Este livro ainda não tem sinopse.</i></p>',
-    `<p class="muted small">${[b.paginas && b.paginas + ' páginas', b.genero && 'Gênero: ' + b.genero, b.localizacao && 'Onde está: ' + b.localizacao, b.dono && 'Dono: ' + b.dono].filter(Boolean).map(esc).join('<br>')}</p>`,
+    `<p class="muted small">${[b.paginas && b.paginas + ' páginas', b.genero && 'Gênero: ' + b.genero, b.localizacao && 'Onde está: ' + b.localizacao, b.dono && 'Dono: ' + b.dono, +b.exemplares > 1 && b.exemplares + ' exemplares'].filter(Boolean).map(esc).join('<br>')}</p>`,
     others.length && `<p class="muted small">Também leram: ${others.map(r => esc(r.nome) + (r.lendo ? ' (lendo)' : r.quero ? ' (quer ler)' : r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>`,
     hist.length && `<p class="muted small">Empréstimos: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>`
   ].filter(Boolean).join('');
@@ -1106,7 +1133,7 @@ function openBook(isbn) {
     ${b.ano ? `<div class="muted">${esc(b.ano)}</div>` : ''}
     ${stLine || l ? `<div class="chips">${stLine ? `<span class="badge ${st === 'lido' ? 'read' : ''}">${stLine}</span>` : ''}${l ? `<span class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)}</span>` : ''}</div>` : ''}
     <div class="acts">${btn('lido', 'Já li')}${btn('quero', 'Quero ler')}${btn('lendo', 'Lendo')}<button type="button" data-lend class="${l ? 'on' : ''}">${l ? 'Emprestado' : 'Emprestar'}</button></div>`;
-  $('#loan-info').innerHTML = l ? `<div class="card"><p><b>Emprestado a ${esc(l.pessoa)}</b>${l.contato ? ' · ' + esc(l.contato) : ''}</p>
+  $('#loan-info').innerHTML = l ? `<div class="card"><p><b>Emprestado a ${esc(l.pessoa)}</b>${l.por && !myLoan(l) ? ' por ' + esc(l.por) : ''}${l.contato ? ' · ' + esc(l.contato) : ''}</p>
     <p class="muted">Desde ${fmtDate(l.data_emprestimo)}${l.devolver_ate ? ' · devolver até ' + fmtDate(l.devolver_ate) : ''}${isLate(l) ? ' · <b class="danger">atrasado</b>' : ''}</p>
     <button type="button" class="primary" data-return="${esc(l.id)}">Marcar devolução</button></div>` : '';
   const fl = $('#form-lend'); fl.reset(); fl.elements.data_emprestimo.value = today();
@@ -1182,7 +1209,7 @@ async function markMine(b, estado) {
 async function lend(ev) {
   ev.preventDefault();
   const f = ev.target; const b = state.current;
-  const loan = { isbn: b.isbn, titulo: b.titulo };
+  const loan = { isbn: b.isbn, titulo: b.titulo, por: myName() };
   for (const el of f.elements) if (el.name) loan[el.name] = el.value.trim();
   try {
     state.emprestimos.push(await api('lend', { loan }));
@@ -1377,5 +1404,6 @@ $('#dlg-config').addEventListener('close', () => {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 show();
+showWho();
 loadAll();
 if (!cfg().url) setTimeout(openConfig, 300);
