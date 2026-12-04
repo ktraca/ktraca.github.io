@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=16" defer></script>
+  <script src="app.js?v=17" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -50,12 +50,12 @@
     <!-- INÍCIO -->
     <section id="view-home" class="view">
       <div class="seg" role="tablist">
+        <button role="tab" data-shelf="lidos">Já li</button>
         <button role="tab" data-shelf="lendo" class="active">Lendo</button>
         <button role="tab" data-shelf="quero">Quero ler</button>
-        <button role="tab" data-shelf="lidos">Já li</button>
       </div>
       <div id="home-pager" class="pager" aria-live="polite">
-        <div class="page" data-page="lendo"></div><div class="page" data-page="quero"></div><div class="page" data-page="lidos"></div>
+        <div class="page" data-page="lidos"></div><div class="page" data-page="lendo"></div><div class="page" data-page="quero"></div>
       </div>
       <div class="sec-head"><h2>Autores</h2><span id="n-autores" class="muted"></span></div>
       <div id="home-authors" class="circles"></div>
@@ -213,7 +213,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small">Meus Livros <span id="ver">v16</span></p>
+    <p class="muted small">Meus Livros <span id="ver">v17</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
