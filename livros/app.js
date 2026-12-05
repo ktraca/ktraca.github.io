@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v32 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v33 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1213,7 +1213,7 @@ async function runBios() {
   bioBusy = false;
 }
 function setBioText(el, txt) {
-  el.textContent = txt || 'Sem biografia ainda. Toque para escrever uma.';
+  el.textContent = txt || 'Sem biografia ainda. Toque no lápis para escrever uma.';
   el.classList.toggle('muted', !txt);
 }
 const bioObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
@@ -1230,12 +1230,23 @@ function observeBios() {
 function authorCard(g) {
   const bio = authorBio(g.name), tried = bioCache()[norm(g.name)];
   const pending = !bio && !(tried && Date.now() - tried.t < 7 * 864e5);
-  return `<article class="author-card" data-author="${esc(g.name)}" tabindex="0" role="button" aria-label="Editar ${esc(g.name)}">
-    <div ${circleAttrs('autor', g.name)}>${circleInner('autor', g)}</div>
-    <h3>${esc(g.name)}</h3>
-    <a class="count-link" href="#autor/${encodeURIComponent(g.name)}">${countTxt(g.books.length)}</a>
-    <div class="bio-box"><span class="lbl">Bio</span><p class="bio-text${bio ? '' : ' muted'}" ${pending ? `data-bio="${esc(g.name)}"` : ''}>${esc(bio || (pending ? 'Buscando biografia…' : 'Sem biografia ainda. Toque para escrever uma.'))}</p></div>
-    <div class="genres"><span class="lbl">Gêneros</span><div class="chips">${genreChips(authorGenres(g.name, g.books))}</div></div>
+  const edit = `<button type="button" class="ac-edit" data-edit aria-label="Editar ${esc(g.name)}"><svg><use href="#i-edit"/></svg></button>`;
+  return `<article class="author-card" data-author="${esc(g.name)}" tabindex="0" aria-label="${esc(g.name)}. Toque para ver a biografia">
+    <div class="ac-inner">
+      <div class="ac-face ac-front">${edit}
+        <div ${circleAttrs('autor', g.name)}>${circleInner('autor', g)}</div>
+        <h3>${esc(g.name)}</h3>
+        <a class="count-link" href="#autor/${encodeURIComponent(g.name)}">${countTxt(g.books.length)}</a>
+        <div class="genres"><span class="lbl">Gêneros</span><div class="chips">${genreChips(authorGenres(g.name, g.books))}</div></div>
+        <span class="ac-hint">Toque para ver a bio ↻</span>
+      </div>
+      <div class="ac-face ac-back" aria-hidden="true">${edit}
+        <h3>${esc(g.name)}</h3>
+        <span class="lbl">Bio</span>
+        <p class="bio-text${bio ? '' : ' muted'}" ${pending ? `data-bio="${esc(g.name)}"` : ''}>${esc(bio || (pending ? 'Buscando biografia…' : 'Sem biografia ainda. Toque no lápis para escrever uma.'))}</p>
+        <span class="ac-hint">Toque para voltar ↻</span>
+      </div>
+    </div>
   </article>`;
 }
 function renderAuthors() {
@@ -1253,12 +1264,20 @@ function renderAuthors() {
 $('#author-q').addEventListener('input', renderAuthors);
 $('#author-sort').onchange = () => { localStorage.setItem('livros.autores.ordem', $('#author-sort').value); renderAuthors(); };
 $('#author-sort').value = localStorage.getItem('livros.autores.ordem') || 'livros';
+function flipAuthor(c) {
+  const on = c.classList.toggle('flipped');
+  c.querySelector('.ac-front').setAttribute('aria-hidden', on);
+  c.querySelector('.ac-back').setAttribute('aria-hidden', !on);
+}
 $('#author-cards').addEventListener('click', e => {
   if (e.target.closest('a')) return;
-  const c = e.target.closest('[data-author]'); if (c) go('#autor-editar/' + encodeURIComponent(c.dataset.author));
+  const c = e.target.closest('[data-author]'); if (!c) return;
+  if (e.target.closest('[data-edit]')) { go('#autor-editar/' + encodeURIComponent(c.dataset.author)); return; }
+  flipAuthor(c);
 });
 $('#author-cards').addEventListener('keydown', e => {
-  const c = e.target.closest('[data-author]'); if (c && e.key === 'Enter' && !e.target.closest('a')) go('#autor-editar/' + encodeURIComponent(c.dataset.author));
+  const c = e.target.closest('[data-author]');
+  if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); flipAuthor(c); }
 });
 
 /* Voltar das páginas de autor sempre leva à lista de autores. */
