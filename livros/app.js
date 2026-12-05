@@ -325,6 +325,16 @@ function guessGenre(book, sources) {
   return existing.find(g => hit[2].test(norm(g))) || hit[0];
 }
 
+// Data de cadastro como AAAA-MM-DD, aceite a planilha "2026-12-05", "05/12/2026" ou "5/12/2026 14:30".
+function regDate(b) {
+  const v = String(b.cadastrado_em || '').trim();
+  let m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (m) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return '';
+}
+
 /* ---------- Leitores ---------- */
 const myName = () => (cfg().nome || 'Alfredo').trim();
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
@@ -512,7 +522,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v44 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v45 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -943,17 +953,22 @@ function render() {
   const fa = $('#f-autor').value, fg = $('#f-genero').value, fl = $('#f-local').value,
         fd = $('#f-dono').value, st = $('#f-status').value, sortBy = $('#f-sort').value || 'titulo';
   const fr = +$('#f-recent').value || 0, since = fr ? new Date(Date.now() - (fr - 1) * 864e5 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
-  const pos = new Map(L.map((b, i) => [b, i]));
+  const pos = new Map(L.map((b, i) => [b, i])); // ordem das linhas na planilha = ordem em que foram cadastrados
   const match = (val, f) => !f || (f === '__vazio' ? !String(val || '').trim() : String(val || '').trim() === f);
   const list = L.filter(b =>
       (!q || norm([b.titulo, b.subtitulo, b.autores, authorsOf(b).join(' '), b.editora, b.isbn, b.assuntos, b.genero, b.localizacao, b.dono, b.leituras, b.obra].join(' ')).includes(q)) &&
       (!fa || (fa === '__vazio' ? !splitAuthors(b.autores).length : splitAuthors(b.autores).includes(fa))) &&
       match(b.genero, fg) && match(b.localizacao, fl) && match(b.dono, fd) &&
-      (!since || String(b.cadastrado_em || '').slice(0, 10) >= since) &&
+      (!since || regDate(b) >= since) &&
       (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'quero' && wantByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
               (st === 'emprestado' && openLoan(b.isbn)) || (st === 'disponivel' && !openLoan(b.isbn))))
     .sort((a, b) => {
-      if (since) return String(b.cadastrado_em || '').localeCompare(String(a.cadastrado_em || '')) || pos.get(b) - pos.get(a);   // mais recentes primeiro
+      if (since) return regDate(b).localeCompare(regDate(a)) || pos.get(b) - pos.get(a);   // mais recentes primeiro
+      if (sortBy === 'cadastrado_em') { // por data e, no mesmo dia, pela ordem da planilha; sem data vai para o fim
+        const da = regDate(a), db = regDate(b);
+        if (!da && db) return 1; if (da && !db) return -1;
+        return (da.localeCompare(db) || pos.get(a) - pos.get(b)) * dir;
+      }
       const va = String(a[sortBy] || ''), vb = String(b[sortBy] || '');
       if (!va && vb) return 1; if (va && !vb) return -1;   // vazios no fim
       const c = sortBy === 'ano' ? (+va || 0) - (+vb || 0) : va.localeCompare(vb, 'pt-BR', { sensitivity: 'base' });
