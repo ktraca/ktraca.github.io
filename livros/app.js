@@ -256,7 +256,7 @@ function addReaderRow(r = { nome: '', data: '' }) {
   if (r.lendo) div.dataset.lendo = '1';
   if (r.quero) div.dataset.quero = '1';
   div.innerHTML = `<input type="text" placeholder="Nome" list="dl-leitor" value="${esc(r.nome)}">
-    <input type="date" value="${esc(r.data)}" aria-label="${r.lendo ? 'Começou em' : r.quero ? 'Anotado em' : 'Leu em'}">${r.lendo ? '<span class="tag">lendo</span>' : r.quero ? '<span class="tag">quero ler</span>' : ''}<button type="button" aria-label="Remover">✕</button>`;
+    <input type="date" value="${esc(r.data)}" aria-label="${r.lendo ? 'Começou em' : r.quero ? 'Anotado em' : 'Leu em'}">${r.lendo ? '<span class="tag">lendo</span>' : r.quero ? '<span class="tag">quero ler</span>' : ''}<button type="button" class="ic" aria-label="Remover"><svg><use href="#i-x"/></svg></button>`;
   div.querySelector('button').onclick = () => div.remove();
   $('#readers').appendChild(div);
   return div;
@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v39 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v40 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -758,7 +758,7 @@ function renderHome() {
   document.querySelectorAll('.seg [data-shelf]').forEach(t => {
     const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
     const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read), emprestimos: state.emprestimos.filter(l => !l.data_devolucao && myLoan(l)) }[t.dataset.shelf].length;
-    t.innerHTML = `${sh}<span class="count">${n || ''}</span>`;
+    t.innerHTML = `<svg><use href="#${t.dataset.ic}"/></svg><span class="lbl">${sh}</span><span class="count">${n || ''}</span>`;
   });
   const lists = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read) };
   const EMPTY = { lendo: 'Nenhum livro em leitura. Abra um livro e toque em "Lendo".',
@@ -1530,7 +1530,8 @@ function openBook(isbn) {
   const st = readingByMe(b) ? 'lendo' : wantByMe(b) ? 'quero' : readByMe(b) ? 'lido' : '';
   const d = myReadDate(b) ? fmtDate(myReadDate(b)) : '';
   const stLine = st === 'lido' ? `Você leu${d ? ' em ' + d : ''}` : st === 'lendo' ? `Lendo${d ? ' desde ' + d : ''}` : st === 'quero' ? `Na sua lista de leitura${d ? ' desde ' + d : ''}` : '';
-  const btn = (v, t) => `<button type="button" data-mark="${v}" class="${st === v ? 'on' : ''}" aria-pressed="${st === v}">${t}</button>`;
+  const MARK_IC = { lido: 'i-read', lendo: 'i-reading', quero: 'i-want' };
+  const btn = (v, t) => `<button type="button" data-mark="${v}" class="${st === v ? 'on' : ''}" aria-pressed="${st === v}"><svg><use href="#${MARK_IC[v]}"/></svg>${t}</button>`;
   const details = [
     b.subtitulo && `<p><b>${esc(b.subtitulo)}</b></p>`,
     b.sinopse ? `<p class="sinopse">${esc(b.sinopse)}</p>` : '<p class="muted"><i>Este livro ainda não tem sinopse.</i></p>',
@@ -1551,7 +1552,7 @@ function openBook(isbn) {
     ${b.editora ? `<div class="muted">${esc(b.editora)}</div>` : ''}
     ${b.ano ? `<div class="muted">${esc(b.ano)}</div>` : ''}
     ${stLine || l ? `<div class="chips">${stLine ? `<span class="badge ${st === 'lido' ? 'read' : ''}">${stLine}</span>` : ''}${l ? `<span class="badge ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)}</span>` : ''}</div>` : ''}
-    <div class="acts">${btn('lido', 'Já li')}${btn('quero', 'Quero ler')}${btn('lendo', 'Lendo')}<button type="button" data-lend class="${l ? 'on' : ''}">${l ? 'Emprestado' : 'Emprestar'}</button></div>`;
+    <div class="acts">${btn('lido', 'Já li')}${btn('quero', 'Quero ler')}${btn('lendo', 'Lendo')}<button type="button" data-lend class="${l ? 'on' : ''}"><svg><use href="#i-lent"/></svg>${l ? 'Emprestado' : 'Emprestar'}</button></div>`;
   $('#loan-info').innerHTML = l ? `<div class="card"><p><b>Emprestado a ${esc(l.pessoa)}</b>${l.por && !myLoan(l) ? ' por ' + esc(l.por) : ''}${l.contato ? ' · ' + esc(l.contato) : ''}</p>
     <p class="muted">Desde ${fmtDate(l.data_emprestimo)}${l.devolver_ate ? ' · devolver até ' + fmtDate(l.devolver_ate) : ''}${isLate(l) ? ' · <b class="danger">atrasado</b>' : ''}</p>
     <button type="button" class="primary" data-return="${esc(l.id)}">Marcar devolução</button></div>` : '';

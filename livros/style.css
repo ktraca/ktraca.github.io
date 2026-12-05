@@ -1,10 +1,11 @@
-/* Meus Livros v9 — página de livro: papel amarelado, tinta escura, serifas. */
+/* Meus Livros v40 — página de livro: papel amarelado, tinta escura, serifas. */
 :root {
   --bg: #f4ecd8; --card: #fbf6ea; --ink: #2f2a23; --muted: #6f665a; --line: #e2d6bd;
   --accent: #34302a; --on-accent: #f7f0e0; --accent-2: #ebe1cb; --danger: #9e3b2c;
   --read: #4f6b4a; --read-bg: #e2e8d3; --late-bg: #f2dccf;
   --serif: "Literata", Georgia, "Times New Roman", serif;
   --display: "Fraunces", "Literata", Georgia, serif;
+  --sans: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --shadow: 0 1px 2px rgba(60, 45, 20, .08), 0 6px 18px rgba(60, 45, 20, .08); color-scheme: light;
 }
 :root[data-theme=dark] {
@@ -43,13 +44,34 @@ h1 { font-size: 1.9rem; line-height: 1.1; white-space: nowrap; overflow: hidden;
 main { padding: 4px 18px 24px; max-width: 760px; margin: 0 auto; }
 .view { display: none; } .view.active { display: block; }
 
-/* Abas Lendo / Já li */
+/* Abas de status no Início: abas de pasta, laterais inclinadas, ícone + nome + total */
 .seg { display: flex; gap: 14px; margin: 6px 0 12px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .seg::-webkit-scrollbar { display: none; }
 .seg button { background: none; border: 0; padding: 8px 0 10px; font: 600 1.05rem/1 var(--display); white-space: nowrap; flex: none; color: var(--muted);
               border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
 .seg button.active { color: var(--ink); border-bottom-color: var(--ink); }
 .seg .count { font: 400 .8rem var(--serif); color: var(--muted); margin-left: 4px; }
+.seg.tabs { gap: 0; padding: 6px 8px 0; margin: 6px -18px 0; border-bottom: 1px solid var(--line); overflow: visible; }
+.seg.tabs button { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 4px;
+                   padding: 9px 6px 8px; margin: 0 -2px -1px; border: 0; border-radius: 0; min-height: 40px;
+                   font: 600 .8rem/1 var(--sans); letter-spacing: -.005em; color: var(--muted); background: none; isolation: isolate; }
+.seg.tabs button::before { content: ""; position: absolute; inset: 0; z-index: -1; border: 1px solid var(--line); border-bottom: 0;
+                           border-radius: 7px 7px 0 0; background: var(--accent-2); transform: perspective(14px) rotateX(2.2deg); transform-origin: bottom; }
+.seg.tabs button.active { color: var(--ink); z-index: 1; }
+.seg.tabs button.active::before { background: var(--bg); }
+.seg.tabs button.active::after { content: ""; position: absolute; left: 1px; right: 1px; bottom: -1px; height: 2px; background: var(--bg); }
+.seg.tabs svg { width: 17px; height: 17px; stroke-width: 1.7; }
+.seg.tabs .count { font: 600 .7rem/1 var(--sans); color: var(--muted); margin-left: 1px; }
+.seg.tabs .count:empty { display: none; }
+.seg.tabs button { flex: 0 1 auto; min-width: 0; }
+.seg.tabs .lbl { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 370px) {
+  .seg.tabs { padding: 6px 4px 0; }
+  .seg.tabs button { padding: 9px 4px 8px; gap: 3px; font-size: .74rem; }
+  .seg.tabs svg { width: 15px; height: 15px; }
+  .seg.tabs .count { font-size: .64rem; }
+}
+#home-pager { margin-top: 14px; }
 
 /* Cartões de livro */
 .carousel { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 18px 14px;
@@ -127,6 +149,12 @@ button, .button { font: 16px var(--serif); padding: 10px 14px; border-radius: 10
 .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .danger { color: var(--danger); }
 button.small, .button.small { font-size: .82rem; padding: 6px 10px; min-height: 34px; }
+button.small svg { width: 17px; height: 17px; vertical-align: -4px; margin-right: 5px; }
+/* Botões de leitura no formulário: mesmo desenho dos botões de status do livro */
+fieldset.readers .row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+fieldset.readers .row button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+                               padding: 7px 2px; min-height: 58px; font: 600 .76rem/1.15 var(--sans); background: var(--card); }
+fieldset.readers .row svg { width: 20px; height: 20px; margin: 0; }
 .row { display: flex; gap: 8px; align-items: end; margin-top: 8px; flex-wrap: wrap; }
 .w5 { width: 5.5em; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; }
@@ -202,9 +230,10 @@ ul { list-style: none; padding: 0; margin: 0; }
 fieldset.readers { border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; padding: 6px 10px 10px; }
 fieldset.readers legend { color: var(--muted); font-size: .85rem; padding: 0 4px; }
 .reader-row { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
-.reader-row input[type=text] { flex: 1; min-width: 7em; }
-.reader-row input[type=date] { width: 9.5em; }
-.reader-row button { padding: 8px 10px; }
+.reader-row input[type=text] { flex: 1; min-width: 5em; }
+.reader-row input[type=date] { width: 8.6em; }
+.reader-row button.ic { width: 34px; height: 40px; min-height: 0; color: var(--muted); }
+.reader-row button.ic svg { width: 20px; height: 20px; }
 .reader-row .tag { flex: none; }
 
 /* Janelas */
@@ -233,7 +262,9 @@ dialog::backdrop { background: rgba(30, 22, 10, .45); }
 #dlg-book .by a { text-decoration-color: var(--line); }
 #dlg-book .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 #dlg-book .acts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 16px; }
-#dlg-book .acts button { padding: 8px 2px; font-size: .86rem; min-height: 46px; background: var(--card); }
+#dlg-book .acts button { padding: 8px 2px; font: 600 .8rem/1.15 var(--sans); min-height: 58px; background: var(--card);
+                         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+#dlg-book .acts svg { width: 22px; height: 22px; }
 #dlg-book .acts button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 #lend-panel { margin-top: 6px; }
 #loan-info .card p { margin: 0 0 6px; }
@@ -308,7 +339,7 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(
 .cover-edit img { width: 150px; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; background: var(--accent-2); }
 .cover-acts { display: flex; gap: 14px; }
 #form-book .cover-acts .round { margin: 0; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border-radius: 50%; cursor: pointer; border: 1px solid var(--line, rgba(127,127,127,.3)); background: var(--card, transparent); color: inherit; }
-.cover-acts .round svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cover-acts .round svg { width: 22px; height: 22px; }
 .hello { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 10px; padding: 4px 12px 4px 4px; border-radius: 999px; border: 1px solid var(--line, rgba(127,127,127,.3)); background: var(--card, transparent); color: inherit; font: inherit; font-size: .9rem; cursor: pointer; }
 .hello .av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: .8rem; }
 
