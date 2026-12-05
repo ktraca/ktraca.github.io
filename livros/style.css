@@ -382,3 +382,13 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 #shelf-edit { display: inline-flex; align-items: center; gap: 6px; }
 #shelf-edit svg { width: 18px; height: 18px; }
 .img-google-tip { margin: 0 0 8px; } .img-google-tip a { color: var(--ink); font-weight: 600; }
+/* v37: frente do card de autor na horizontal */
+.ac-front { align-items: stretch; text-align: left; }
+.ac-head { display: flex; align-items: center; gap: 16px; padding-right: 36px; margin-bottom: 14px; }
+.ac-head .circle { width: 84px; height: 84px; flex: none; margin: 0; font-size: 1.6rem; }
+.ac-title { display: flex; flex-direction: column; align-items: flex-start; }
+.ac-title h3 { font-size: 1.3rem; line-height: 1.2; }
+.ac-title .count-link { margin: 6px 0 0; }
+.ac-front .genres { text-align: left; margin-top: 0; }
+.ac-front .chips { justify-content: flex-start; }
+.ac-front .ac-hint { padding-top: 10px; }

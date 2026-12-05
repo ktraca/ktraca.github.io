@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v36 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v37 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1303,9 +1303,11 @@ function authorCard(g) {
   return `<article class="author-card" data-author="${esc(g.name)}" tabindex="0" aria-label="${esc(g.name)}. Toque para ver a biografia">
     <div class="ac-inner">
       <div class="ac-face ac-front">${edit}
-        <div ${circleAttrs('autor', g.name)}>${circleInner('autor', g)}</div>
-        <h3>${esc(g.name)}</h3>
-        <a class="count-link" href="#autor/${encodeURIComponent(g.name)}">${countTxt(g.books.length)}</a>
+        <div class="ac-head">
+          <div ${circleAttrs('autor', g.name)}>${circleInner('autor', g)}</div>
+          <div class="ac-title"><h3>${esc(g.name)}</h3>
+            <a class="count-link" href="#autor/${encodeURIComponent(g.name)}">${countTxt(g.books.length)}</a></div>
+        </div>
         <div class="genres"><span class="lbl">Gêneros</span><div class="chips">${genreChips(authorGenres(g.name, g.books))}</div></div>
         <span class="ac-hint">Toque para ver a bio ↻</span>
       </div>
