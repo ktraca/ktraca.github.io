@@ -219,6 +219,10 @@ async function lookup(isbn) {
     if (usedThis && src.fonte && !used.includes(src.fonte)) used.push(src.fonte);
   }
   book.fonte = used.join(' + ');
+  const sin = bestSynopsis(sources);
+  if (sin) book.sinopse = sin.texto;
+  book.assuntos = cleanSubjects(sources) || '';
+  book.genero = guessGenre(book, sources);
   status.textContent = 'Procurando capa…';
   const covers = await findCovers(book, sources.map(s => s.capa));
   book.capa = covers[0] || '';
@@ -230,6 +234,95 @@ async function lookup(isbn) {
     : 'Não encontrei este ISBN. Preencha os dados à mão. ' + diag;
   console.log('[livros]', diag);
   return book;
+}
+
+/* ---------- Sinopse, assuntos e gênero (sem IA) ---------- */
+const EN_WORDS = /\b(the|and|with|his|her|when|this|that|from|which|novel)\b/g;
+const EN_SUBJ = /\b(the|and|of|in|fiction|general|literature|stories|people|life|novel|women|men|social)\b/;
+const isPt = t => (norm(t).match(/\b(que|nao|uma|para|com|seu|sua|mais|como|pelo|pela|quando|tambem|sao|e)\b/g) || []).length >
+  (String(t).toLowerCase().match(EN_WORDS) || []).length * 1.5;
+const JUNK = /(frete|parcel|compre|r\$\s*\d|em at[eé] \d+x|adicionar ao carrinho|isbn[:\s]|dimens[oõ]es|peso:|c[oó]digo de barras)/i;
+function cleanText(t) {
+  return String(t || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim();
+}
+function synopsisCandidates(sources) {
+  const out = [];
+  for (const s of sources) {
+    const t = cleanText(s.sinopse);
+    if (t.length < 80) continue;
+    const dup = out.find(o => norm(o.texto).slice(0, 80) === norm(t).slice(0, 80));
+    if (!dup) out.push({ fonte: s.fonte || '', texto: t });
+    else if (t.length > dup.texto.length) dup.texto = t; // a mesma sinopse, mais completa
+  }
+  return out;
+}
+// Fontes em ordem de confiança (livrarias e CBL primeiro). Fica com a primeira sinopse
+// em português, completa e sem lixo de loja. Se duas fontes trazem a mesma sinopse e uma
+// veio cortada, fica com a versão mais longa.
+function bestSynopsis(sources) {
+  const c = synopsisCandidates(sources).filter(x => !JUNK.test(x.texto.slice(0, 400)));
+  const pt = c.filter(x => isPt(x.texto));
+  const pool = pt.length ? pt : c;
+  const best = pool.find(x => x.texto.length >= 200) || pool.sort((a, b) => b.texto.length - a.texto.length)[0];
+  return best || null;
+}
+// Categorias em inglês do Google Books/Open Library -> português
+const SUBJ_PT = [[/science fiction/, 'Ficção científica'], [/dystop/, 'Distopia'], [/fantasy/, 'Fantasia'],
+  [/thriller|suspense/, 'Suspense'], [/mystery|detective/, 'Mistério'], [/crime/, 'Crime'], [/horror/, 'Terror'],
+  [/romance|love stor/, 'Romance'], [/historical/, 'Ficção histórica'], [/biography|autobiography|memoir/, 'Biografia'],
+  [/history/, 'História'], [/poetry/, 'Poesia'], [/short stories/, 'Contos'], [/philosophy/, 'Filosofia'],
+  [/psychology/, 'Psicologia'], [/self-help/, 'Autoajuda'], [/business|economics/, 'Negócios'], [/religion|spiritual/, 'Religião'],
+  [/comics|graphic novel|manga/, 'Quadrinhos'], [/cooking/, 'Culinária'], [/juvenile|young adult/, 'Juvenil'],
+  [/humor/, 'Humor'], [/politic/, 'Política'], [/science/, 'Ciência'], [/war/, 'Guerra'], [/family/, 'Família'],
+  [/coming of age/, 'Amadurecimento'], [/travel/, 'Viagem']];
+const GENERIC = /^(fic[cç][aã]o( e literatura)?|fiction( general)?|general|geral|literatura( (nacional|brasileira|estrangeira|internacional|portuguesa|geral))?|literary( fiction|collections)?|livros?|outros|diversos|nacional|estrangeira|romances?( brasileiros?| estrangeiros?)?|literary criticism|language arts.*|brazilian (fiction|literature)|ficcao brasileira|fiction in portuguese|accessible book|protected daisy|in library|large type books)$/;
+function cleanSubjects(sources) {
+  const seen = new Set(), out = [];
+  for (const s of sources) for (let a of String(s.assuntos || '').split(/[;\/]|\s--\s|,\s(?=[A-Z])/)) {
+    a = a.replace(/\(.*?\)/g, '').trim(); if (!a || a.length > 40) continue;
+    const n = norm(a), en = /^(Google Books|Open Library)/.test(s.fonte || '') || EN_SUBJ.test(n);
+    if (en) { const m = SUBJ_PT.find(([re]) => re.test(n)); if (m) a = m[1]; else if (!/[ãõçáéíóúâê]/i.test(a)) continue; }
+    const k = norm(a); if (GENERIC.test(k) || seen.has(k)) continue;
+    seen.add(k); out.push(titleCase(a));
+  }
+  return out.slice(0, 6).join('; ');
+}
+// Conceitos de gênero: [nome, padrão no texto do livro, padrão para reconhecer um gênero já existente]
+const GENRES = [
+  ['Ficção científica', /ficcao cientifica|science fiction|sci-fi|espacial|alienigen|robos?\b/, /cientific|sci-fi/],
+  ['Distopia', /distopi|dystop|regime totalitario/, /distopi/],
+  ['Fantasia', /fantasia|fantasy|magi[ac]|dragoe?s|feiticeir|bruxa/, /fantasia/],
+  ['Terror', /terror|horror|assombra|sobrenatural/, /terror|horror/],
+  ['Romance policial', /policial|detetive|detective|investigador|assassinato|crime|mystery|misterio/, /policial|misterio|crime|detetive/],
+  ['Suspense', /suspense|thriller/, /suspense|thriller/],
+  ['Ficção histórica', /historical fiction|ficcao historica|romance historico/, /historic/],
+  ['Biografia', /biografi|biography|memoir|memorias|autobiografi/, /biograf|memor/],
+  ['Poesia', /poesia|poetry|poemas|poeta/, /poesi|poema/],
+  ['Contos', /\bcontos\b|short stories|cronicas/, /conto|cronica/],
+  ['Quadrinhos', /quadrinhos|comics|graphic novel|manga|hq\b/, /quadrinh|hq|manga|graphic/],
+  ['Autoajuda', /autoajuda|self-help|desenvolvimento pessoal/, /autoajuda|desenvolvimento pessoal/],
+  ['Negócios', /negocios|business|empreendedor|lideranca|gestao|economia/, /negocio|empreend|gestao|economia/],
+  ['Filosofia', /filosofi|philosophy/, /filosof/],
+  ['Psicologia', /psicologi|psychology|psicanalise/, /psicolog|psican/],
+  ['Religião e espiritualidade', /religi|espiritual|biblia|teologi/, /religi|espiritual|teolog/],
+  ['História', /\bhistory\b|historia do brasil|historia mundial|segunda guerra|world war/, /^historia/],
+  ['Infantojuvenil', /infantojuvenil|infanto-juvenil|juvenile|young adult|infantil/, /infant|juvenil|young/],
+  ['Culinária', /culinaria|cooking|receitas/, /culinar|receita/],
+  ['Humor', /\bhumor\b|comedia/, /humor|comedia/],
+  ['Romance', /\bromance\b|love story|apaixon|amor proibido/, /^romance$|romantic/]
+];
+function guessGenre(book, sources) {
+  const existing = [...new Set(state.livros.map(b => String(b.genero || '').trim()).filter(Boolean))];
+  const subj = norm(sources.map(s => s.assuntos).join(' ; '));
+  const text = norm([book.titulo, book.subtitulo, book.sinopse].join(' '));
+  // 1) Algum gênero da planilha aparece nos assuntos das fontes?
+  const direct = existing.filter(g => !GENERIC.test(norm(g)) && subj.includes(norm(g))).sort((a, b) => b.length - a.length)[0];
+  if (direct) return direct;
+  // 2) Conceito pelo assunto (mais confiável) ou pela sinopse; usa o nome que já existe na planilha
+  const hit = GENRES.find(([, re]) => re.test(subj)) || GENRES.find(([, re]) => re.test(text));
+  if (!hit) return '';
+  return existing.find(g => hit[2].test(norm(g))) || hit[0];
 }
 
 /* ---------- Leitores ---------- */
@@ -290,7 +383,6 @@ function fillForm(book) {
   const f = $('#form-book');
   for (const el of f.elements) if (el.name) el.value = fixCaps(el.name, String(book[el.name] ?? ''));
   if (!book.dono && !state.livros.some(b => b.isbn === book.isbn)) f.elements.dono.value = DONO_PADRAO;
-  if (!book.genero && book.assuntos) f.elements.genero.value = book.assuntos.split(';')[0].trim();
   if (pendingVol && !book.obra && !state.livros.some(b => b.isbn === book.isbn))
     for (const k of ['obra', 'volume', 'volumes']) f.elements[k].value = pendingVol[k];
   $('#f-isvol').checked = !!f.elements.obra.value.trim();
@@ -333,7 +425,8 @@ async function handleIsbn(raw) {
     askCopy(existing); return;
   }
   fillForm({ isbn });
-  fillForm(await lookup(isbn));
+  const book = await lookup(isbn);
+  fillForm(book);
 }
 
 /* ---------- Busca por título (Google Books e Open Library) ---------- */
@@ -419,7 +512,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v42 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v43 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1176,7 +1269,7 @@ function openImgPicker(kind, name) {
   $('#img-q').value = kind === 'capa' ? `${name} ${authorsOf({ autores: f.elements.autores.value })[0] || ''}`.trim()
     : kind === 'editora' ? `${name} logo` : kind === 'autor' ? name : `${name} livros`;
   $('#img-url').value = '';
-  $('#img-google').parentElement.classList.toggle('hidden', kind === 'capa');
+
   $('#img-reset').classList.toggle('hidden', kind === 'capa' || !customImg(kind, name));
   $('#img-grid').className = 'img-grid' + (kind === 'editora' ? ' contain' : kind === 'capa' ? ' covers' : '');
   $('#dlg-img .dlg-top span').textContent = kind === 'capa' ? 'Trocar capa' : 'Trocar imagem';
@@ -1185,7 +1278,9 @@ function openImgPicker(kind, name) {
 }
 async function runImgSearch() {
   const q = $('#img-q').value.trim(); if (!q || !pickCtx) return;
-  $('#img-google').href = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q);
+  $('#img-google').href = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(pickCtx.kind === 'capa' ? q + ' livro capa' : q);
+  $('#img-google-isbn').classList.toggle('hidden', !(pickCtx.kind === 'capa' && pickCtx.book?.isbn));
+  if (pickCtx.kind === 'capa') $('#img-google-isbn').href = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(pickCtx.book?.isbn || '');
   const grid = $('#img-grid'), ctx = pickCtx;
   grid.innerHTML = '<p class="muted">Buscando imagens…</p>';
   let res;
