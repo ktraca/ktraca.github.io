@@ -392,3 +392,10 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .ac-front .genres { text-align: left; margin-top: 0; }
 .ac-front .chips { justify-content: flex-start; }
 .ac-front .ac-hint { padding-top: 10px; }
+/* v38: lápis só o ícone, no canto inferior direito */
+.ac-edit { top: auto; bottom: 6px; right: 6px; width: 44px; height: 44px; background: none; color: var(--muted); border-radius: 10px; }
+.ac-edit svg { width: 22px; height: 22px; }
+.ac-edit:active { background: none; color: var(--ink); }
+.ac-head { padding-right: 0; }
+.ac-back h3 { padding-right: 0; }
+.ac-face { padding-bottom: 18px; }
