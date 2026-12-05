@@ -381,3 +381,4 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .shelf-author .chips { margin-bottom: 12px; }
 #shelf-edit { display: inline-flex; align-items: center; gap: 6px; }
 #shelf-edit svg { width: 18px; height: 18px; }
+.img-google-tip { margin: 0 0 8px; } .img-google-tip a { color: var(--ink); font-weight: 600; }

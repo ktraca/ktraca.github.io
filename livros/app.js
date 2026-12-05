@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v35 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v36 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1096,6 +1096,73 @@ async function searchImages(q, kind) {
   await Promise.all(jobs.map(j => j.catch(() => { })));
   return out;
 }
+/* Fotos de autor: só retratos da pessoa certa, do mais confiável para o menos. */
+const wdVals = (e, p) => (e?.claims?.[p] || []).map(c => c?.mainsnak?.datavalue?.value).filter(Boolean);
+const commonsFile = f => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(String(f).replace(/ /g, '_'))}?width=320`;
+// Todas as palavras do nome (menos "de", "da"…) aparecem no texto?
+function nameMatch(name, text) {
+  const t = norm(text).replace(/[_\-.,()]/g, ' ');
+  const ws = norm(name).split(/\s+/).filter(w => w.length > 1 && !SMALL.has(w));
+  const last = ws[ws.length - 1];
+  return !!last && t.includes(last) && ws.filter(w => t.includes(w)).length >= Math.min(2, ws.length);
+}
+const BAD_FILE = /\b(logo|capa|cover|livro|book|assinatura|signature|autograph|map|mapa|tumulo|grave|placa|plaque|stamp|selo|poster|cartaz|\.pdf|\.svg)\b/;
+async function searchAuthorImages(name) {
+  const enc = encodeURIComponent(name), phrase = encodeURIComponent(`"${name}"`);
+  const groups = { wd: [], wp: [], ol: [], cat: [], cs: [], ov: [] };
+  const jobs = [
+    (async () => { // Wikidata: só pessoas (P31 = Q5), com foto (P18) e categoria no Commons (P373)
+      const s = await getJson(`${WD}&action=wbsearchentities&language=pt&uselang=pt&type=item&limit=7&search=${enc}`);
+      const ids = (s?.search || []).map(x => x.id); if (!ids.length) return;
+      const d = await getJson(`${WD}&action=wbgetentities&props=claims|labels&languages=pt|en&ids=${ids.join('|')}`);
+      let cat = '';
+      for (const id of ids) {
+        const e = d?.entities?.[id];
+        if (!wdVals(e, 'P31').some(v => v.id === 'Q5')) continue;
+        const label = e?.labels?.pt?.value || e?.labels?.en?.value || '';
+        if (!nameMatch(name, label)) continue;
+        wdVals(e, 'P18').forEach(f => groups.wd.push(commonsFile(f)));
+        if (!cat) cat = wdVals(e, 'P373')[0] || '';
+      }
+      if (cat) { // Outras fotos da pessoa na categoria dela no Commons
+        const c = await getJson(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=categorymembers` +
+          `&gcmtitle=${encodeURIComponent('Category:' + cat)}&gcmtype=file&gcmlimit=30&prop=imageinfo&iiprop=url|mime&iiurlwidth=320`);
+        Object.values(c?.query?.pages || {}).forEach(p => {
+          const i = p.imageinfo?.[0];
+          if (i?.thumburl && /jpe?g|png|webp/.test(i.mime || '') && !BAD_FILE.test(norm(p.title))) groups.cat.push(i.thumburl);
+        });
+      }
+    })(),
+    ...['pt', 'en'].map(lang => (async () => { // Wikipédia: a página do autor (nome exato ou busca filtrada)
+      const d = await getJson(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&generator=search` +
+        `&gsrsearch=${enc}&gsrlimit=6&prop=pageimages|description&piprop=thumbnail&pithumbsize=320`);
+      Object.values(d?.query?.pages || {}).sort((a, b) => a.index - b.index).forEach(p => {
+        if (p.thumbnail && nameMatch(name, p.title) && WRITER.test(norm(p.description || ''))) groups.wp.push(p.thumbnail.source);
+      });
+    })()),
+    (async () => { // Open Library: fotos cadastradas do autor
+      const s = await getJson(`https://openlibrary.org/search/authors.json?q=${enc}&limit=3`);
+      const a = (s?.docs || []).find(x => nameMatch(name, x.name)); if (!a) return;
+      const d = await getJson(`https://openlibrary.org/authors/${a.key.replace(/^\/?authors\//, '')}.json`);
+      (d?.photos || []).filter(id => id > 0).forEach(id => groups.ol.push(`https://covers.openlibrary.org/a/id/${id}-M.jpg`));
+    })(),
+    (async () => { // Commons: arquivos com o nome completo no título
+      const d = await getJson(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6` +
+        `&gsrsearch=${encodeURIComponent(`"${name}" filetype:bitmap`)}&gsrlimit=30&prop=imageinfo&iiprop=url&iiurlwidth=320`);
+      Object.values(d?.query?.pages || {}).sort((a, b) => a.index - b.index).forEach(p => {
+        if (p.imageinfo?.[0]?.thumburl && nameMatch(name, p.title) && !BAD_FILE.test(norm(p.title))) groups.cs.push(p.imageinfo[0].thumburl);
+      });
+    })(),
+    (async () => { // Openverse: frase exata e nome no título
+      const d = await getJson(`https://api.openverse.org/v1/images/?q=${phrase}&page_size=30`);
+      (d?.results || []).forEach(r => { if (nameMatch(name, r.title || '') && !BAD_FILE.test(norm(r.title || ''))) groups.ov.push(r.thumbnail || r.url); });
+    })()
+  ];
+  await Promise.all(jobs.map(j => j.catch(() => { })));
+  const out = [], src = { wd: 'Wikidata', wp: 'Wikipédia', ol: 'Open Library', cat: 'Commons', cs: 'Commons', ov: 'Openverse' };
+  for (const k of ['wd', 'wp', 'ol', 'cat', 'cs', 'ov']) for (const u of groups[k]) if (!out.some(o => o.u === u)) out.push({ u, src: src[k] });
+  return out;
+}
 let pickCtx = null;
 function openImgPicker(kind, name) {
   pickCtx = { kind, name };
@@ -1106,6 +1173,7 @@ function openImgPicker(kind, name) {
   $('#img-q').value = kind === 'capa' ? `${name} ${authorsOf({ autores: f.elements.autores.value })[0] || ''}`.trim()
     : kind === 'editora' ? `${name} logo` : kind === 'autor' ? name : `${name} livros`;
   $('#img-url').value = '';
+  $('#img-google').parentElement.classList.toggle('hidden', kind === 'capa');
   $('#img-reset').classList.toggle('hidden', kind === 'capa' || !customImg(kind, name));
   $('#img-grid').className = 'img-grid' + (kind === 'editora' ? ' contain' : kind === 'capa' ? ' covers' : '');
   $('#dlg-img .dlg-top span').textContent = kind === 'capa' ? 'Trocar capa' : 'Trocar imagem';
@@ -1114,6 +1182,7 @@ function openImgPicker(kind, name) {
 }
 async function runImgSearch() {
   const q = $('#img-q').value.trim(); if (!q || !pickCtx) return;
+  $('#img-google').href = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q);
   const grid = $('#img-grid'), ctx = pickCtx;
   grid.innerHTML = '<p class="muted">Buscando imagens…</p>';
   let res;
@@ -1122,7 +1191,7 @@ async function runImgSearch() {
     const book = q === first ? ctx.book : { isbn: '', titulo: q, autores: '', capa: '' };
     const [cv, im] = await Promise.all([findCovers(book).catch(() => []), searchImages(q + ' capa livro', 'capa').catch(() => [])]);
     res = [...cv.map(u => ({ u, src: 'capa' })), ...im.filter(r => !cv.includes(r.u))];
-  } else res = await searchImages(q, ctx.kind);
+  } else res = ctx.kind === 'autor' ? await searchAuthorImages(q) : await searchImages(q, ctx.kind);
   if (pickCtx !== ctx) return;
   grid.innerHTML = res.length ? '' : '<p class="muted">Nada encontrado. Tente outras palavras ou cole o endereço de uma imagem.</p>';
   for (const r of res) {
