@@ -399,3 +399,13 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .ac-head { padding-right: 0; }
 .ac-back h3 { padding-right: 0; }
 .ac-face { padding-bottom: 18px; }
+/* v39: página de editoras */
+.pub-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 18px 18px 16px; cursor: pointer; }
+.pub-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.pub-card .ac-head .circle { width: 84px; height: 84px; flex: none; margin: 0; font-size: 1.6rem; }
+.pub-card h3 { font-size: 1.3rem; line-height: 1.2; }
+.pc-row { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 18px; margin: 0 -18px; padding: 2px 18px 4px; scrollbar-width: none; }
+.pc-row::-webkit-scrollbar { display: none; }
+.pc-cv { flex: none; width: 72px; aspect-ratio: 2/3; border-radius: 4px; overflow: hidden; background: var(--accent-2); scroll-snap-align: start; box-shadow: 0 1px 3px rgba(40,30,15,.2); }
+.pc-cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pc-cv .ph-cover { font-size: .62rem; padding: 5px; line-height: 1.1; }

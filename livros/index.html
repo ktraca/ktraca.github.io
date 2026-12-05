@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=38">
+  <link rel="stylesheet" href="style.css?v=39">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=38" defer></script>
+  <script src="app.js?v=39" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -67,7 +67,7 @@
       </div>
       <a href="#autores" class="sec-head sec-link"><h2>Autores <svg><use href="#i-next"/></svg></h2><span class="muted"><span id="n-autores"></span> · ver todos</span></a>
       <div id="home-authors" class="circles"></div>
-      <div class="sec-head"><h2>Editoras</h2><span id="n-editoras" class="muted"></span></div>
+      <a href="#editoras" class="sec-head sec-link"><h2>Editoras <svg><use href="#i-next"/></svg></h2><span class="muted"><span id="n-editoras"></span> · ver todas</span></a>
       <div id="home-publishers" class="circles"></div>
       <div class="sec-head"><h2>Gêneros</h2><span id="n-generos" class="muted"></span></div>
       <div id="home-genres" class="circles"></div>
@@ -98,6 +98,19 @@
       </div>
       <p id="authors-count" class="muted"></p>
       <div id="author-cards" class="author-grid"></div>
+    </section>
+
+    <!-- EDITORAS -->
+    <section id="view-publishers" class="view">
+      <div class="row authors-bar">
+        <label class="search grow"><svg><use href="#i-search"/></svg><input id="pub-q" type="search" placeholder="Buscar editora" aria-label="Buscar editora"></label>
+        <select id="pub-sort" aria-label="Ordenar editoras">
+          <option value="livros">Mais livros</option>
+          <option value="nome">Nome (A–Z)</option>
+        </select>
+      </div>
+      <p id="pubs-count" class="muted"></p>
+      <div id="pub-cards" class="author-grid"></div>
     </section>
 
     <!-- EDITAR AUTOR -->
@@ -281,13 +294,14 @@
       <a href="#inicio"><svg><use href="#i-home"/></svg>Início</a>
       <a href="#catalogo"><svg><use href="#i-books"/></svg>Catálogo</a>
       <a href="#autores"><svg><use href="#i-user"/></svg>Autores</a>
+      <a href="#editoras"><svg><use href="#i-books"/></svg>Editoras</a>
       <a href="#emprestimos"><svg><use href="#i-loan"/></svg>Emprestados</a>
       <a href="#adicionar"><svg><use href="#i-plus"/></svg>Adicionar livro</a>
       <button id="btn-config"><svg><use href="#i-gear"/></svg>Configurações</button>
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v38</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v39</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->

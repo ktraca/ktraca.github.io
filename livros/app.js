@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v38 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v39 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -899,6 +899,7 @@ function render() {
   renderHome();
   renderShelf();
   renderAuthors();
+  renderPublishers();
   if (route().view === 'authorEdit' && aeName) aePicHtml();
 }
 
@@ -1361,6 +1362,39 @@ $('#author-cards').addEventListener('keydown', e => {
   if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); flipAuthor(c); }
 });
 
+/* ---------- Página de editoras (cards com logo e carrossel de capas) ---------- */
+function publisherCard(g) {
+  const books = collapseWorks([...g.books].sort((a, b) => String(a.titulo).localeCompare(String(b.titulo), 'pt-BR')));
+  const covers = books.map(b => {
+    const first = isVol(b) ? (workVolumes(b).find(x => x.capa) || b) : b;
+    return `<div class="pc-cv" title="${esc(isVol(b) ? b.obra : b.titulo)}">${coverHtml(first)}</div>`;
+  }).join('');
+  return `<article class="pub-card" data-pub="${esc(g.name)}" tabindex="0" role="link" aria-label="${esc(g.name)}, ${countTxt(g.books.length)}">
+    <div class="ac-head">
+      <div ${circleAttrs('editora', g.name)}>${circleInner('editora', g)}</div>
+      <div class="ac-title"><h3>${esc(g.name)}</h3><span class="count-link">${countTxt(g.books.length)}</span></div>
+    </div>
+    <div class="pc-row">${covers}</div>
+  </article>`;
+}
+function renderPublishers() {
+  if (route().view !== 'publishers') return;
+  const q = norm($('#pub-q').value), sort = $('#pub-sort').value;
+  let P = publisherGroups();
+  if (sort === 'nome') P = [...P].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const shown = q ? P.filter(g => norm(g.name).includes(q)) : P;
+  $('#pubs-count').textContent = P.length ? (q ? `${shown.length} de ${P.length} editoras` : `${P.length} ${P.length === 1 ? 'editora' : 'editoras'}`) : '';
+  $('#pub-cards').innerHTML = shown.length ? shown.map(publisherCard).join('')
+    : `<p class="empty">${P.length ? 'Nenhuma editora com esse nome.' : 'As editoras dos seus livros aparecem aqui.'}</p>`;
+  observePhotos();
+}
+$('#pub-q').addEventListener('input', renderPublishers);
+$('#pub-sort').onchange = () => { localStorage.setItem('livros.editoras.ordem', $('#pub-sort').value); renderPublishers(); };
+$('#pub-sort').value = localStorage.getItem('livros.editoras.ordem') || 'livros';
+const openPub = c => go('#editora/' + encodeURIComponent(c.dataset.pub));
+$('#pub-cards').addEventListener('click', e => { const c = e.target.closest('[data-pub]'); if (c) openPub(c); });
+$('#pub-cards').addEventListener('keydown', e => { const c = e.target.closest('[data-pub]'); if (c && e.key === 'Enter') openPub(c); });
+
 /* Voltar das páginas de autor sempre leva à lista de autores. */
 const isAuthorRoute = r => r.view === 'authorEdit' || (r.view === 'shelf' && r.kind === 'autor');
 let authorDepth = 0, prevRoute = null, replacingAuthor = false;
@@ -1618,7 +1652,7 @@ function openConfig() {
 
 
 /* ---------- Navegação ---------- */
-const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar', authors: 'Autores', authorEdit: 'Editar autor' };
+const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar', authors: 'Autores', authorEdit: 'Editar autor', publishers: 'Editoras' };
 const isEdit = () => location.hash === '#editar';
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -1627,6 +1661,7 @@ function route() {
   const ae = h.match(/^autor-editar\/(.+)$/);
   if (ae) return { view: 'authorEdit', name: ae[1] };
   if (h === 'autores') return { view: 'authors' };
+  if (h === 'editoras') return { view: 'publishers' };
   if (h === 'editar') return { view: 'add', edit: true };
   if (h === 'emprestimos') return { view: 'home', shelf: 'emprestimos' };
   return { view: { catalogo: 'list', adicionar: 'add' }[h] || 'home' };
@@ -1641,7 +1676,7 @@ function show() {
   $('#btn-save').textContent = r.edit ? 'Salvar alterações' : 'Salvar na planilha';
   if (r.edit) { stopScan(); if ($('#form-book').classList.contains('hidden')) fillForm(state.current); }
   trackAuthorHistory(r);
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + ({ authors: 'authors', authorEdit: 'author-edit' }[r.view] || r.view)));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + ({ authors: 'authors', authorEdit: 'author-edit', publishers: 'publishers' }[r.view] || r.view)));
   document.querySelectorAll('nav.bottom [data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === r.view));
   $('#title').textContent = r.edit ? 'Editar' : TITLES[r.view] || '';
   $('#btn-back').classList.toggle('hidden', r.view === 'home');
@@ -1649,6 +1684,7 @@ function show() {
   if (r.view !== 'add') { stopScan(); editing = false; pendingVol = null; }
   if (r.view === 'shelf') renderShelf();
   if (r.view === 'authors') renderAuthors();
+  if (r.view === 'publishers') renderPublishers();
   if (r.view === 'authorEdit') openAuthorEdit(r.name);
   if (r.shelf) setShelf(r.shelf);
   if (r.view === 'home') syncPager(false);
