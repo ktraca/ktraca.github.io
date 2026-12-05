@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Figtree:wght@500;600;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=40">
+  <link rel="stylesheet" href="style.css?v=41">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=40" defer></script>
+  <script src="app.js?v=41" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -51,13 +51,13 @@
     <button id="btn-back" class="ic hidden" aria-label="Voltar"><svg><use href="#i-back"/></svg></button>
     <a href="#inicio" class="brand"><h1 id="title">Meus Livros</h1></a>
     <button id="btn-search" class="ic" aria-label="Buscar"><svg><use href="#i-search"/></svg></button>
+    <button type="button" id="hello" class="ic hello" aria-label="Usuário (trocar nas configurações)"><span class="av"></span></button>
     <button id="btn-menu" class="ic" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
   </header>
 
   <main>
     <!-- INÍCIO -->
     <section id="view-home" class="view">
-      <button type="button" id="hello" class="hello" aria-label="Trocar usuário nas configurações"><span class="av"></span><span>Olá, <b></b></span></button>
       <div class="seg tabs" role="tablist">
         <button role="tab" data-shelf="lidos" data-ic="i-read">Já li</button>
         <button role="tab" data-shelf="lendo" data-ic="i-reading" class="active">Lendo</button>
@@ -290,8 +290,10 @@
 
   <nav class="bottom" aria-label="Navegação">
     <a href="#inicio" data-nav="home"><svg><use href="#i-home"/></svg><span>Início</span></a>
-    <a href="#adicionar" class="fab" aria-label="Adicionar livro"><svg><use href="#i-plus"/></svg></a>
     <a href="#catalogo" data-nav="list"><svg><use href="#i-books"/></svg><span>Catálogo</span></a>
+    <a href="#adicionar" class="fab" aria-label="Adicionar livro"><svg><use href="#i-plus"/></svg></a>
+    <a href="#autores" data-nav="authors"><svg><use href="#i-user"/></svg><span>Autores</span></a>
+    <a href="#editoras" data-nav="publishers"><svg><use href="#i-publisher"/></svg><span>Editoras</span></a>
   </nav>
 
   <!-- Menu -->
@@ -307,7 +309,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v40</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v41</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
