@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v31 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v32 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -821,6 +821,13 @@ function renderShelf() {
   pic.onclick = () => openImgPicker(kind, g.name);
   const desc = kind === 'autor' ? photoCache()[key]?.d : '';
   $('#shelf-desc').textContent = desc || '';
+  $('#shelf-author').classList.toggle('hidden', kind !== 'autor');
+  if (kind === 'autor') {
+    const bio = authorBio(g.name);
+    $('#shelf-bio').textContent = bio; $('#shelf-bio').classList.toggle('hidden', !bio);
+    $('#shelf-genres').innerHTML = genreChips(authorGenres(g.name, g.books));
+    if (!bio) queueBio(g.name);
+  }
   const books = [...g.books].sort((a, b) => String(a.ano || '9999').localeCompare(String(b.ano || '9999')) || a.titulo.localeCompare(b.titulo, 'pt-BR'));
   $('#shelf-list').innerHTML = collapseWorks(books).map(b => bookCard(b)).join('') || '<p class="empty">Nenhum livro.</p>';
   observePhotos();
@@ -891,6 +898,8 @@ function render() {
   }).join('') + '</div>' : '<p class="empty">Nenhum livro emprestado.</p>';
   renderHome();
   renderShelf();
+  renderAuthors();
+  if (route().view === 'authorEdit' && aeName) aePicHtml();
 }
 
 /* ---------- Fotos dos autores (Wikipedia e Open Library) ---------- */
@@ -1136,6 +1145,243 @@ async function chooseImg(url) {
   await setCustomImg(kind, name, url);
 }
 
+/* ---------- Página de autores (cards com foto, biografia e gêneros) ---------- */
+// Biografia e gêneros editados ficam na aba Imagens da planilha (tipo autor-bio / autor-generos),
+// então valem em todos os aparelhos sem precisar trocar o script.
+const BIO_KEY = 'livros.bios';
+let _bios = null;
+const bioCache = () => _bios || (_bios = JSON.parse(localStorage.getItem(BIO_KEY) || '{}'));
+const saveBios = () => { try { localStorage.setItem(BIO_KEY, JSON.stringify(_bios)); } catch { } };
+const autoBio = name => bioCache()[norm(name)]?.b || '';
+const authorBio = name => customImg('autor-bio', name) || autoBio(name);
+function autoGenres(books) {
+  const m = new Map();
+  for (const b of books) { const g = String(b.genero || '').trim(); if (g) { const k = norm(g); m.set(k, { g, n: (m.get(k)?.n || 0) + 1 }); } }
+  return [...m.values()].sort((a, b) => b.n - a.n || a.g.localeCompare(b.g, 'pt-BR')).map(x => x.g);
+}
+const splitGenres = s => String(s || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
+const authorGenres = (name, books) => { const c = customImg('autor-generos', name); return c ? splitGenres(c) : autoGenres(books); };
+const genreChips = list => list.length ? list.map(g => `<span class="tag">${esc(g)}</span>`).join('') : '<span class="muted small">Sem gênero definido</span>';
+const countTxt = n => `${n} ${n === 1 ? 'livro' : 'livros'}`;
+
+// "(Rio de Janeiro, 21 de junho de 1839 — Rio de Janeiro, 29 de setembro de 1908)" -> "(1839–1908)"
+function shortBio(text, max = 420) {
+  let s = String(text || '').replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/\s*\(((?:[^()]|\([^()]*\))*)\)/g, (m, inner) => {
+    const ys = inner.match(/\b1[0-9]{3}\b|\b20[0-9]{2}\b/g) || [];
+    if (/pronúncia|AFI|\//i.test(inner)) return '';
+    if (ys.length >= 2) return ` (${ys[0]}–${ys[ys.length - 1]})`;
+    if (ys.length === 1 && inner.length > 12) return ` (n. ${ys[0]})`;
+    return inner.length > 60 ? '' : m;
+  });
+  const parts = s.split(/(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ"“])/);
+  let out = '';
+  for (const p of parts) { if (out && (out + ' ' + p).length > max) break; out = out ? out + ' ' + p : p; }
+  return out.length > max + 120 ? out.slice(0, max).replace(/\s+\S*$/, '') + '…' : out;
+}
+async function wikiBio(name) {
+  const u = `https://pt.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&generator=search` +
+    `&gsrsearch=${encodeURIComponent(name)}&gsrlimit=5&prop=description|extracts&exintro=1&explaintext=1&exsentences=5&exlimit=max`;
+  const d = await getJson(u);
+  const pages = Object.values(d?.query?.pages || {}).sort((a, b) => a.index - b.index);
+  const ln = lastName(name);
+  for (const p of pages) {
+    if (!p.extract || !norm(p.title).includes(ln)) continue;
+    if (!WRITER.test(norm(p.description || '')) && !WRITER.test(norm(p.extract.slice(0, 300)))) continue;
+    return { b: shortBio(p.extract), src: `https://pt.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, '_'))}` };
+  }
+  return null;
+}
+const bioQueue = []; let bioBusy = false;
+function queueBio(name, force) {
+  const c = bioCache()[norm(name)];
+  if (!force && c && (c.b || Date.now() - c.t < 7 * 864e5)) return;
+  if (!bioQueue.includes(name)) bioQueue.push(name);
+  return runBios();
+}
+async function runBios() {
+  if (bioBusy) return; bioBusy = true;
+  while (bioQueue.length) {
+    const name = bioQueue.shift();
+    let r = null; try { r = await wikiBio(name); } catch { }
+    bioCache()[norm(name)] = { b: r?.b || '', src: r?.src || '', t: Date.now() }; saveBios();
+    if (!customImg('autor-bio', name)) document.querySelectorAll('[data-bio]').forEach(el => {
+      if (norm(el.dataset.bio) === norm(name)) setBioText(el, r?.b || '');
+    });
+    document.dispatchEvent(new CustomEvent('bio', { detail: name }));
+  }
+  bioBusy = false;
+}
+function setBioText(el, txt) {
+  el.textContent = txt || 'Sem biografia ainda. Toque para escrever uma.';
+  el.classList.toggle('muted', !txt);
+}
+const bioObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) { bioObs.unobserve(e.target); queueBio(e.target.dataset.bio); }
+}), { rootMargin: '300px 0px' }) : null;
+function observeBios() {
+  document.querySelectorAll('[data-bio]').forEach(el => {
+    if (el.dataset.obs || customImg('autor-bio', el.dataset.bio)) return;
+    el.dataset.obs = 1;
+    if (bioObs) bioObs.observe(el); else queueBio(el.dataset.bio);
+  });
+}
+
+function authorCard(g) {
+  const bio = authorBio(g.name), tried = bioCache()[norm(g.name)];
+  const pending = !bio && !(tried && Date.now() - tried.t < 7 * 864e5);
+  return `<article class="author-card" data-author="${esc(g.name)}" tabindex="0" role="button" aria-label="Editar ${esc(g.name)}">
+    <div ${circleAttrs('autor', g.name)}>${circleInner('autor', g)}</div>
+    <h3>${esc(g.name)}</h3>
+    <a class="count-link" href="#autor/${encodeURIComponent(g.name)}">${countTxt(g.books.length)}</a>
+    <div class="bio-box"><span class="lbl">Bio</span><p class="bio-text${bio ? '' : ' muted'}" ${pending ? `data-bio="${esc(g.name)}"` : ''}>${esc(bio || (pending ? 'Buscando biografia…' : 'Sem biografia ainda. Toque para escrever uma.'))}</p></div>
+    <div class="genres"><span class="lbl">Gêneros</span><div class="chips">${genreChips(authorGenres(g.name, g.books))}</div></div>
+  </article>`;
+}
+function renderAuthors() {
+  if (route().view !== 'authors') return;
+  const q = norm($('#author-q').value), sort = $('#author-sort').value;
+  let A = authorGroups();
+  if (sort === 'nome') A = [...A].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const shown = q ? A.filter(g => norm(g.name).includes(q)) : A;
+  $('#authors-count').textContent = A.length ? (q ? `${shown.length} de ${A.length} autores` : `${A.length} ${A.length === 1 ? 'autor' : 'autores'}`) : '';
+  $('#author-cards').innerHTML = shown.length ? shown.map(authorCard).join('')
+    : `<p class="empty">${A.length ? 'Nenhum autor com esse nome.' : 'Os autores dos seus livros aparecem aqui.'}</p>`;
+  observePhotos(); observeBios();
+}
+// Para não perder o que já foi digitado, a busca é feita sem redesenhar a página inteira.
+$('#author-q').addEventListener('input', renderAuthors);
+$('#author-sort').onchange = () => { localStorage.setItem('livros.autores.ordem', $('#author-sort').value); renderAuthors(); };
+$('#author-sort').value = localStorage.getItem('livros.autores.ordem') || 'livros';
+$('#author-cards').addEventListener('click', e => {
+  if (e.target.closest('a')) return;
+  const c = e.target.closest('[data-author]'); if (c) go('#autor-editar/' + encodeURIComponent(c.dataset.author));
+});
+$('#author-cards').addEventListener('keydown', e => {
+  const c = e.target.closest('[data-author]'); if (c && e.key === 'Enter' && !e.target.closest('a')) go('#autor-editar/' + encodeURIComponent(c.dataset.author));
+});
+
+/* Voltar das páginas de autor sempre leva à lista de autores. */
+const isAuthorRoute = r => r.view === 'authorEdit' || (r.view === 'shelf' && r.kind === 'autor');
+let authorDepth = 0, prevRoute = null, replacingAuthor = false;
+function trackAuthorHistory(r) {
+  if (!isAuthorRoute(r)) { authorDepth = 0; prevRoute = r; return; }
+  const st = history.state;
+  if (replacingAuthor) { replacingAuthor = false; history.replaceState({ ad: authorDepth }, ''); }
+  else if (st && st.ad) authorDepth = st.ad;
+  else if (prevRoute && isAuthorRoute(prevRoute)) { authorDepth += 1; history.replaceState({ ad: authorDepth }, ''); }
+  else if (prevRoute && prevRoute.view === 'authors') { authorDepth = 1; history.replaceState({ ad: 1 }, ''); }
+  else {
+    // Veio do Início, de um livro ou abriu direto: põe a lista de autores logo antes no histórico.
+    const cur = location.hash;
+    history.replaceState(null, '', '#autores'); history.pushState({ ad: 1 }, '', cur); authorDepth = 1;
+  }
+  prevRoute = r;
+}
+const backToAuthors = () => authorDepth > 0 ? history.go(-authorDepth) : go('#autores');
+const replaceAuthorRoute = hash => { replacingAuthor = true; location.replace(hash); };
+
+/* Editar autor */
+let aeName = '';
+function aePicHtml() {
+  const g = authorGroups().find(x => norm(x.name) === norm(aeName)) || { name: aeName, books: [] };
+  const old = $('#ae-pic'), tmp = document.createElement('div');
+  tmp.innerHTML = `<button type="button" id="ae-pic" ${circleAttrs('autor', g.name).replace('class="circle', 'class="circle big')} aria-label="Trocar foto">${circleInner('autor', g)}</button>`;
+  const pic = tmp.firstElementChild; old.replaceWith(pic);
+  pic.onclick = () => openImgPicker('autor', aeName);
+  observePhotos();
+}
+function aeBioSrc() {
+  const c = bioCache()[norm(aeName)];
+  $('#ae-bio-src').innerHTML = customImg('autor-bio', aeName) ? 'Biografia escrita por você.'
+    : c?.src ? `Resumo da <a href="${esc(c.src)}" target="_blank" rel="noopener">Wikipedia</a>. Você pode mudar o texto.` : '';
+}
+function openAuthorEdit(name) {
+  const g = authorGroups().find(x => norm(x.name) === norm(name));
+  aeName = g ? g.name : name;
+  $('#title').textContent = 'Editar autor';
+  const f = $('#form-author'); fillDatalists();
+  f.elements.nome.value = aeName;
+  f.elements.bio.value = authorBio(aeName);
+  f.elements.generos.value = authorGenres(aeName, g?.books || []).join(', ');
+  const n = g?.books.length || 0;
+  $('#ae-count').textContent = `${countTxt(n)} no seu acervo ›`;
+  $('#ae-count').onclick = e => { e.preventDefault(); replaceAuthorRoute('#autor/' + encodeURIComponent(aeName)); };
+  aePicHtml(); aeBioSrc();
+  if (!f.elements.bio.value) { f.elements.bio.placeholder = 'Buscando na Wikipedia…'; queueBio(aeName); }
+}
+document.addEventListener('bio', e => {
+  if (route().view === 'authorEdit' && norm(e.detail) === norm(aeName)) {
+    const t = $('#form-author').elements.bio;
+    if (!t.value) t.value = autoBio(aeName);
+    t.placeholder = 'Escreva uma pequena biografia'; aeBioSrc();
+  }
+  if (route().view === 'shelf' && route().kind === 'autor' && norm(route().name) === norm(e.detail)) renderShelf();
+});
+$('#ae-wiki').onclick = async () => {
+  const t = $('#form-author').elements.bio;
+  t.value = ''; t.placeholder = 'Buscando na Wikipedia…';
+  await queueBio(aeName, true);
+  while (bioBusy) await new Promise(r => setTimeout(r, 200));
+  t.value = autoBio(aeName); t.placeholder = 'Escreva uma pequena biografia';
+  if (!t.value) toast('Não achei biografia na Wikipedia. Você pode escrever uma.', 4000);
+  aeBioSrc();
+};
+$('#ae-cancel').onclick = backToAuthors;
+
+async function saveExtra(kind, name, val) {
+  const x = { tipo: kind, nome: name, url: val, pend: true };
+  imgStore()[imgKey(kind, name)] = x; saveImgStore();
+  const ok = await pushImage(x);
+  if (!val) { delete imgStore()[imgKey(kind, name)]; saveImgStore(); }
+  return ok;
+}
+function renameInAuthors(autores, oldName, newName) {
+  return splitAuthors(autores).map(a => norm(displayAuthor(a)) === norm(oldName) ? newName : a).join('; ');
+}
+$('#form-author').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = ev.target, btn = $('#ae-save');
+  const oldName = aeName, newName = f.elements.nome.value.trim().replace(/\s+/g, ' ');
+  if (!newName) return;
+  const g = authorGroups().find(x => norm(x.name) === norm(oldName)) || { name: oldName, books: [] };
+  const bio = f.elements.bio.value.trim(), gen = splitGenres(f.elements.generos.value).join(', ');
+  const bioVal = bio === autoBio(oldName) ? '' : bio;
+  const genVal = gen === autoGenres(g.books).join(', ') ? '' : gen;
+  btn.disabled = true;
+  let fail = 0;
+  try {
+    if (newName !== oldName) {
+      // Troca o nome em todos os livros desse autor.
+      let i = 0;
+      for (const b of g.books) {
+        toast(`Atualizando livros ${++i} de ${g.books.length}…`, 60000);
+        try {
+          const saved = await api('saveBook', { book: { ...b, autores: renameInAuthors(b.autores, oldName, newName) } });
+          const k = state.livros.findIndex(x => x.isbn === saved.isbn);
+          if (k >= 0) state.livros[k] = { ...state.livros[k], ...saved };
+        } catch { fail++; }
+      }
+      persist();
+      // Leva junto a foto e a biografia já encontradas.
+      const ph = photoCache()[norm(oldName)]; if (ph) { photoCache()[norm(newName)] = ph; savePhotos(); }
+      const bc = bioCache()[norm(oldName)]; if (bc) { bioCache()[norm(newName)] = bc; saveBios(); }
+      const pic = customImg('autor', oldName);
+      if (pic) { if (!(await saveExtra('autor', newName, pic))) fail++; await saveExtra('autor', oldName, ''); }
+      for (const k of ['autor-bio', 'autor-generos']) if (customImg(k, oldName)) await saveExtra(k, oldName, '');
+    }
+    const okB = (bioVal || customImg('autor-bio', newName)) ? await saveExtra('autor-bio', newName, bioVal) : true;
+    const okG = (genVal || customImg('autor-generos', newName)) ? await saveExtra('autor-generos', newName, genVal) : true;
+    render();
+    toast(fail ? `⚠️ ${fail} ${fail === 1 ? 'livro não foi atualizado' : 'livros não foram atualizados'}. Tente de novo.`
+      : okB && okG ? 'Autor salvo ✔️'
+      : imgServer === false ? '⚠️ Salvo só neste aparelho. Atualize o script da planilha para valer em todos.'
+      : '⚠️ Salvo neste aparelho; o envio à planilha falhou.', fail || !(okB && okG) ? 6000 : 2500);
+    backToAuthors();
+  } finally { btn.disabled = false; }
+});
+$('#shelf-edit').onclick = () => replaceAuthorRoute('#autor-editar/' + encodeURIComponent(route().name));
+
 /* ---------- Detalhe do livro ---------- */
 function openBook(isbn) {
   const b = state.livros.find(x => x.isbn === isbn); if (!b) return;
@@ -1272,12 +1518,15 @@ function openConfig() {
 
 
 /* ---------- Navegação ---------- */
-const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar' };
+const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar', authors: 'Autores', authorEdit: 'Editar autor' };
 const isEdit = () => location.hash === '#editar';
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   const m = h.match(/^(autor|genero|editora)\/(.+)$/);
   if (m) return { view: 'shelf', kind: m[1], name: m[2] };
+  const ae = h.match(/^autor-editar\/(.+)$/);
+  if (ae) return { view: 'authorEdit', name: ae[1] };
+  if (h === 'autores') return { view: 'authors' };
   if (h === 'editar') return { view: 'add', edit: true };
   if (h === 'emprestimos') return { view: 'home', shelf: 'emprestimos' };
   return { view: { catalogo: 'list', adicionar: 'add' }[h] || 'home' };
@@ -1291,13 +1540,16 @@ function show() {
   $('#view-add').classList.toggle('edit', !!r.edit);
   $('#btn-save').textContent = r.edit ? 'Salvar alterações' : 'Salvar na planilha';
   if (r.edit) { stopScan(); if ($('#form-book').classList.contains('hidden')) fillForm(state.current); }
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + r.view));
+  trackAuthorHistory(r);
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + ({ authors: 'authors', authorEdit: 'author-edit' }[r.view] || r.view)));
   document.querySelectorAll('nav.bottom [data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === r.view));
   $('#title').textContent = r.edit ? 'Editar' : TITLES[r.view] || '';
   $('#btn-back').classList.toggle('hidden', r.view === 'home');
   for (const d of ['#dlg-menu', '#dlg-book']) if ($(d).open) $(d).close();
   if (r.view !== 'add') { stopScan(); editing = false; pendingVol = null; }
   if (r.view === 'shelf') renderShelf();
+  if (r.view === 'authors') renderAuthors();
+  if (r.view === 'authorEdit') openAuthorEdit(r.name);
   if (r.shelf) setShelf(r.shelf);
   if (r.view === 'home') syncPager(false);
   if (r.view === 'add' && !r.edit && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
@@ -1317,7 +1569,7 @@ window.addEventListener('hashchange', show);
 const go = hash => { if (location.hash === hash) show(); else location.hash = hash; };
 
 /* ---------- Eventos ---------- */
-$('#btn-back').onclick = () => history.length > 1 ? history.back() : go('#inicio');
+$('#btn-back').onclick = () => isAuthorRoute(route()) ? backToAuthors() : history.length > 1 ? history.back() : go('#inicio');
 $('#btn-menu').onclick = () => $('#dlg-menu').showModal();
 $('#dlg-menu').addEventListener('click', e => { if (e.target === $('#dlg-menu')) $('#dlg-menu').close(); });
 $('#btn-search').onclick = () => { go('#catalogo'); setTimeout(() => $('#search').focus(), 50); };

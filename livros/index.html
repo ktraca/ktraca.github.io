@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=31" defer></script>
+  <script src="app.js?v=32" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -36,6 +36,8 @@
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 7V4.5h4V7M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19H5v-4z"/><path d="M13.5 6.5l4 4"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-4 3.8-6 7.5-6s6.7 2 7.5 6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></symbol>
   </svg>
 
@@ -63,7 +65,7 @@
           <div id="loan-list"></div>
         </div>
       </div>
-      <div class="sec-head"><h2>Autores</h2><span id="n-autores" class="muted"></span></div>
+      <a href="#autores" class="sec-head sec-link"><h2>Autores <svg><use href="#i-next"/></svg></h2><span class="muted"><span id="n-autores"></span> · ver todos</span></a>
       <div id="home-authors" class="circles"></div>
       <div class="sec-head"><h2>Editoras</h2><span id="n-editoras" class="muted"></span></div>
       <div id="home-publishers" class="circles"></div>
@@ -75,9 +77,45 @@
     <section id="view-shelf" class="view">
       <div class="shelf-head">
         <button type="button" id="shelf-pic" class="circle big" aria-label="Trocar imagem"></button>
-        <div><h2 id="shelf-name"></h2><p id="shelf-count" class="muted"></p><p id="shelf-desc" class="muted small"></p></div>
+        <div class="grow"><h2 id="shelf-name"></h2><p id="shelf-count" class="muted"></p><p id="shelf-desc" class="muted small"></p></div>
+      </div>
+      <div id="shelf-author" class="shelf-author hidden">
+        <p id="shelf-bio" class="bio-text"></p>
+        <div id="shelf-genres" class="chips"></div>
+        <button type="button" id="shelf-edit" class="small"><svg><use href="#i-edit"/></svg> Editar autor</button>
       </div>
       <div id="shelf-list" class="grid"></div>
+    </section>
+
+    <!-- AUTORES -->
+    <section id="view-authors" class="view">
+      <div class="row authors-bar">
+        <label class="search grow"><svg><use href="#i-search"/></svg><input id="author-q" type="search" placeholder="Buscar autor" aria-label="Buscar autor"></label>
+        <select id="author-sort" aria-label="Ordenar autores" class="w-auto">
+          <option value="livros">Mais livros</option>
+          <option value="nome">Nome (A–Z)</option>
+        </select>
+      </div>
+      <p id="authors-count" class="muted"></p>
+      <div id="author-cards" class="author-grid"></div>
+    </section>
+
+    <!-- EDITAR AUTOR -->
+    <section id="view-author-edit" class="view">
+      <form id="form-author" class="author-card editing" autocomplete="off">
+        <button type="button" id="ae-pic" class="circle big" aria-label="Trocar foto"></button>
+        <p class="muted small center">Toque na foto para trocar</p>
+        <label>Nome <input name="nome" required></label>
+        <a id="ae-count" class="count-link" href="#"></a>
+        <label>Biografia <textarea name="bio" rows="8" placeholder="Escreva uma pequena biografia"></textarea></label>
+        <p id="ae-bio-src" class="muted small"></p>
+        <button type="button" id="ae-wiki" class="link small">Buscar a biografia de novo na Wikipedia</button>
+        <label>Gêneros (separe com vírgula) <input name="generos" list="dl-genero" placeholder="Romance, Contos"></label>
+        <div class="row">
+          <button type="button" id="ae-cancel">Cancelar</button>
+          <button type="submit" id="ae-save" class="primary grow">Salvar</button>
+        </div>
+      </form>
     </section>
 
     <!-- CATÁLOGO -->
@@ -242,13 +280,14 @@
     <nav>
       <a href="#inicio"><svg><use href="#i-home"/></svg>Início</a>
       <a href="#catalogo"><svg><use href="#i-books"/></svg>Catálogo</a>
+      <a href="#autores"><svg><use href="#i-user"/></svg>Autores</a>
       <a href="#emprestimos"><svg><use href="#i-loan"/></svg>Emprestados</a>
       <a href="#adicionar"><svg><use href="#i-plus"/></svg>Adicionar livro</a>
       <button id="btn-config"><svg><use href="#i-gear"/></svg>Configurações</button>
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v31</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v32</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
