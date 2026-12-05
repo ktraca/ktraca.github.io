@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v33 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v34 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1258,14 +1258,25 @@ function renderAuthors() {
   $('#authors-count').textContent = A.length ? (q ? `${shown.length} de ${A.length} autores` : `${A.length} ${A.length === 1 ? 'autor' : 'autores'}`) : '';
   $('#author-cards').innerHTML = shown.length ? shown.map(authorCard).join('')
     : `<p class="empty">${A.length ? 'Nenhum autor com esse nome.' : 'Os autores dos seus livros aparecem aqui.'}</p>`;
+  document.querySelectorAll('#author-cards .author-card').forEach(c => {
+    fitAuthorCard(c); if (acRO) c.querySelectorAll('.ac-face').forEach(f => acRO.observe(f));
+  });
   observePhotos(); observeBios();
 }
 // Para não perder o que já foi digitado, a busca é feita sem redesenhar a página inteira.
 $('#author-q').addEventListener('input', renderAuthors);
 $('#author-sort').onchange = () => { localStorage.setItem('livros.autores.ordem', $('#author-sort').value); renderAuthors(); };
 $('#author-sort').value = localStorage.getItem('livros.autores.ordem') || 'livros';
+// O card tem a altura do lado que está à mostra: a frente pelo conteúdo, o verso pelo tamanho da bio.
+function fitAuthorCard(c) {
+  if (!c) return;
+  const f = c.querySelector(c.classList.contains('flipped') ? '.ac-back' : '.ac-front');
+  c.querySelector('.ac-inner').style.height = f.offsetHeight + 'px';
+}
+const acRO = 'ResizeObserver' in window ? new ResizeObserver(es => es.forEach(e => fitAuthorCard(e.target.closest('.author-card')))) : null;
 function flipAuthor(c) {
   const on = c.classList.toggle('flipped');
+  fitAuthorCard(c);
   c.querySelector('.ac-front').setAttribute('aria-hidden', on);
   c.querySelector('.ac-back').setAttribute('aria-hidden', !on);
 }
