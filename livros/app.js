@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v34 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v35 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1242,7 +1242,6 @@ function authorCard(g) {
       </div>
       <div class="ac-face ac-back" aria-hidden="true">${edit}
         <h3>${esc(g.name)}</h3>
-        <span class="lbl">Bio</span>
         <p class="bio-text${bio ? '' : ' muted'}" ${pending ? `data-bio="${esc(g.name)}"` : ''}>${esc(bio || (pending ? 'Buscando biografia…' : 'Sem biografia ainda. Toque no lápis para escrever uma.'))}</p>
         <span class="ac-hint">Toque para voltar ↻</span>
       </div>
