@@ -56,7 +56,7 @@ async function loadAll() {
   try {
     const data = await api('list');
     state.livros = data.livros; state.emprestimos = data.emprestimos;
-    if (data.livros.length) serverHasObra = 'obra' in data.livros[0] && 'exemplares' in data.livros[0];
+    if (data.livros.length) { serverHasObra = 'obra' in data.livros[0] && 'exemplares' in data.livros[0]; serverHasCdd = 'cdd' in data.livros[0]; }
     if (data.usuario && data.usuario !== cfg().nome) localStorage.setItem('livros.cfg', JSON.stringify({ ...cfg(), nome: data.usuario }));
     serverUser = data.usuario || '';
     showWho();
@@ -132,9 +132,8 @@ const firstAuthor = a => (a || '').split(/[;,]/)[0].trim();
 // Junta capas de várias fontes e devolve só as que carregam de verdade.
 async function findCovers(book, extra = []) {
   const isbn = book.isbn;
-  const cand = [book.capa, ...extra,
-    `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`,
-    amazonCover(isbn)];
+  const cand = [book.capa, ...extra];
+  if (hasIsbn(book)) cand.push(`https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`, amazonCover(isbn));
   if (book.titulo) {
     const q = encodeURIComponent(`${book.titulo} ${firstAuthor(book.autores)}`.trim());
     const [ol, gb] = await Promise.all([
@@ -392,6 +391,8 @@ function fillDatalists() {
 function fillForm(book) {
   const f = $('#form-book');
   for (const el of f.elements) if (el.name) el.value = fixCaps(el.name, String(book[el.name] ?? ''));
+  f.elements.cdd.value = cddOf(book);
+  $('#f-isbn-lbl').textContent = !book.isbn || hasIsbn(book) ? 'ISBN' : 'Sem ISBN (código interno)';
   if (!book.dono && !state.livros.some(b => b.isbn === book.isbn)) f.elements.dono.value = DONO_PADRAO;
   if (pendingVol && !book.obra && !state.livros.some(b => b.isbn === book.isbn))
     for (const k of ['obra', 'volume', 'volumes']) f.elements[k].value = pendingVol[k];
@@ -426,6 +427,7 @@ function askCopy(existing) {
 }
 
 async function handleIsbn(raw) {
+  if (looksCdd(raw)) { openOldBox({ cdd: cleanCdd(raw) }); return; }
   const isbn = normalizeIsbn(raw);
   if (!isbn) { toast('ISBN inválido: ' + raw); return; }
   await stopScan();
@@ -467,6 +469,7 @@ async function searchTitle(q) {
 async function runTitleSearch() {
   const q = $('#title-input').value.trim(), box = $('#title-results');
   if (q.length < 2) { box.innerHTML = ''; return; }
+  if (looksCdd(q)) { box.innerHTML = ''; $('#title-input').value = ''; openOldBox({ cdd: cleanCdd(q) }); return; }
   box.innerHTML = '<p class="muted">Buscando…</p>';
   const res = await searchTitle(q);
   if ($('#title-input').value.trim() !== q) return;
@@ -477,6 +480,121 @@ async function runTitleSearch() {
       <span class="grow"><b>${esc(r.titulo || '')}</b><span>${esc(r.autores || '')}</span>
       <small>${esc([r.editora, r.ano].filter(Boolean).join(' · '))}</small><small class="isbn">ISBN ${esc(r.isbn)}${have ? ' · já no acervo' : ''}</small></span></button>`;
   }).join('') : '<p class="muted">Nada encontrado. Tente outro título ou inclua o autor.</p>';
+}
+
+/* ---------- Livros antigos, sem ISBN (busca por título, autor, editora e CDD) ---------- */
+// O CDD é uma classificação por assunto (ex.: 869.3 = romance em português): não identifica um livro.
+// Por isso ele filtra a busca por título/autor/editora no Open Library, e fica guardado no cadastro.
+const hasIsbn = b => /^\d{13}$/.test(String(b?.isbn || ''));
+const newKey = () => 'SEM-ISBN-' + Date.now().toString(36).toUpperCase();
+const CDD_NOTE = /\bCDD:?\s*(\d{3}(?:\.\d+)?)/i;
+const cleanCdd = s => String(s || '').replace(/^\s*cdd[:\s-]*/i, '').replace(/(\d),(\d)/g, '$1.$2').trim();
+const cddOf = b => b?.cdd || (String(b?.notas || '').match(CDD_NOTE) || [])[1] || '';
+const looksCdd = s => { const t = String(s || '').trim(); return /^(cdd[:\s-]*)?\d{3}([.,]\d+)?(\s.*)?$/i.test(t) && t.replace(/\D/g, '').length < 10; };
+let oldResults = [];
+const oldParams = () => { const f = $('#form-old'); return { titulo: f.elements.titulo.value.trim(), autor: f.elements.autor.value.trim(), editora: f.elements.editora.value.trim(), cdd: cleanCdd(f.elements.cdd.value) }; };
+function openOldBox(p = {}) {
+  const box = $('#old-box'), f = $('#form-old');
+  box.open = true; $('#isbn-input').value = '';
+  for (const k of Object.keys(p)) if (f.elements[k]) f.elements[k].value = p[k];
+  $('#lookup-status').textContent = p.cdd ? `CDD ${p.cdd} é um número de assunto, não de um livro só. Digite também o título ou o autor e toque em Buscar.` : '';
+  box.scrollIntoView({ behavior: 'smooth' });
+  (p.titulo ? f.elements.autor : f.elements.titulo).focus();
+}
+const yearOf = d => (String(d || '').match(/\b(1[5-9]|20)\d{2}\b/) || [''])[0];
+async function searchOld(p) {
+  const cdd = p.cdd.split(/\s/)[0];
+  const olUrl = c => {
+    const u = new URLSearchParams();
+    if (p.titulo) u.set('title', p.titulo);
+    if (p.autor) u.set('author', p.autor);
+    if (p.editora) u.set('publisher', p.editora);
+    if (c) u.set('ddc', c + '*');
+    u.set('fields', 'key,title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,subject,cover_i,ddc,edition_count');
+    u.set('limit', '20');
+    return 'https://openlibrary.org/search.json?' + u;
+  };
+  const gq = [p.titulo && 'intitle:' + p.titulo, p.autor && 'inauthor:' + p.autor, p.editora && 'inpublisher:' + p.editora].filter(Boolean).join(' ');
+  const [o, g] = await Promise.all([getJson(olUrl(cdd)),
+    gq ? getJson(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(gq)}&maxResults=20&printType=books`) : null]);
+  let docs = o?.docs || [], aviso = '';
+  // CDD muito específico (ex.: 869.935) às vezes não bate: tenta só a classe principal, depois sem CDD.
+  if (!docs.length && cdd.length > 3) { docs = (await getJson(olUrl(cdd.slice(0, 3))))?.docs || []; if (docs.length) aviso = `Nada com CDD ${cdd} exato; mostrando a classe ${cdd.slice(0, 3)}.`; }
+  if (!docs.length && cdd && (p.titulo || p.autor || p.editora)) { docs = (await getJson(olUrl('')))?.docs || []; if (docs.length) aviso = `Nada com esse CDD; mostrando resultados sem filtrar pelo CDD.`; }
+  const out = docs.map(d => ({ tipo: 'obra', key: d.key, titulo: d.title, subtitulo: d.subtitle || '', autores: (d.author_name || []).join('; '),
+    editora: (d.publisher || [])[0] || '', ano: d.first_publish_year || '', paginas: d.number_of_pages_median || '',
+    assuntos: (d.subject || []).slice(0, 5).join('; '), cdd: (d.ddc || []).find(x => !cdd || x.startsWith(cdd.slice(0, 3))) || (d.ddc || [])[0] || '',
+    edicoes: d.edition_count || 0, capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '', fonte: 'Open Library' }));
+  // Google Books só entra quando não há filtro de CDD (ele não sabe o CDD).
+  if (!cdd || !out.length) for (const it of g?.items || []) {
+    const v = it.volumeInfo || {};
+    out.push({ tipo: 'ed', isbn: isbn13Of(v.industryIdentifiers), titulo: v.title, subtitulo: v.subtitle || '', autores: (v.authors || []).join('; '),
+      editora: v.publisher || '', ano: yearOf(v.publishedDate), paginas: v.pageCount || '', assuntos: (v.categories || []).join('; '),
+      sinopse: v.description || '', capa: (v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:'), fonte: 'Google Books' });
+  }
+  return { out, aviso };
+}
+function oldRow(r, i) {
+  const meta = r.tipo === 'obra'
+    ? [r.ano && 'desde ' + r.ano, r.edicoes > 1 && r.edicoes + ' edições', r.cdd && 'CDD ' + r.cdd].filter(Boolean).join(' · ')
+    : [r.editora, r.ano, r.paginas && r.paginas + ' p.', r.cdd && 'CDD ' + r.cdd].filter(Boolean).join(' · ');
+  const tag = r.isbn ? 'ISBN ' + r.isbn : r.tipo === 'obra' ? 'Toque para ver as edições' : 'Sem ISBN';
+  return `<button type="button" class="tr" data-old="${i}">
+    <span class="cv">${r.capa ? `<img src="${esc(r.capa)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>
+    <span class="grow"><b>${esc(r.titulo || '')}</b><span>${esc(r.autores || '')}</span>
+    <small>${esc(meta)}</small><small class="isbn">${esc(tag)}</small></span></button>`;
+}
+async function runOldSearch() {
+  const p = oldParams(), box = $('#old-results');
+  if (!p.titulo && !p.autor && !p.editora && !p.cdd) { box.innerHTML = '<p class="muted">Preencha pelo menos o título, o autor ou o CDD.</p>'; return; }
+  box.innerHTML = '<p class="muted">Buscando no Open Library e no Google Books…</p>';
+  $('#lookup-status').textContent = '';
+  const { out, aviso } = await searchOld(p);
+  oldResults = out;
+  box.innerHTML = (aviso ? `<p class="muted small">${esc(aviso)}</p>` : '') + (out.length
+    ? `<p class="muted small">${out.length} resultado(s). Toque no seu livro:</p>` + out.map(oldRow).join('')
+    : '<p class="muted">Nada encontrado. Tente só o sobrenome do autor ou parte do título.</p>') +
+    `<button type="button" class="link small" data-old-manual>Não achei: cadastrar à mão com esses dados</button>`;
+}
+// Edições de uma obra no Open Library: as sem ISBN (antigas) primeiro, das mais velhas às mais novas.
+async function showEditions(w) {
+  const box = $('#old-results');
+  box.innerHTML = '<p class="muted">Buscando as edições…</p>';
+  const d = await getJson(`https://openlibrary.org${w.key}/editions.json?limit=200`);
+  const eds = (d?.entries || []).map(e => ({ tipo: 'ed', key: w.key, isbn: isbn13Of([...(e.isbn_13 || []), ...(e.isbn_10 || [])]),
+    titulo: e.title || w.titulo, subtitulo: e.subtitle || '', autores: w.autores, editora: (e.publishers || [])[0] || '',
+    ano: yearOf(e.publish_date), paginas: e.number_of_pages || (String(e.pagination || '').match(/\d+/) || [''])[0],
+    assuntos: w.assuntos, cdd: (e.dewey_decimal_class || [])[0] || w.cdd, capa: e.covers?.[0] > 0 ? `https://covers.openlibrary.org/b/id/${e.covers[0]}-M.jpg` : '',
+    lingua: (e.languages || []).map(l => l.key.split('/').pop()).join(','), fonte: 'Open Library' }));
+  eds.sort((a, b) => (!!a.isbn - !!b.isbn) || ((/por/.test(b.lingua) ? 1 : 0) - (/por/.test(a.lingua) ? 1 : 0)) || ((+a.ano || 9999) - (+b.ano || 9999)));
+  const base = oldResults.length;
+  oldResults = [...oldResults, { ...w, tipo: 'geral' }, ...eds];
+  box.innerHTML = `<button type="button" class="link small" data-old-back>‹ Voltar aos resultados</button>
+    <p class="muted small"><b>${esc(w.titulo)}</b>: ${eds.length} edição(ões). Toque na sua, ou use os dados gerais da obra.</p>
+    <button type="button" class="small" data-old="${base}">Usar os dados gerais da obra</button>` +
+    eds.map((r, i) => oldRow(r, base + 1 + i)).join('');
+}
+async function fillOldBook(r = {}) {
+  const p = oldParams();
+  const book = { isbn: newKey(), titulo: r.titulo || p.titulo, subtitulo: r.subtitulo || '', autores: r.autores || p.autor,
+    editora: r.editora || p.editora, ano: String(r.ano || ''), paginas: String(r.paginas || ''), assuntos: r.assuntos || '',
+    sinopse: r.sinopse || '', cdd: r.cdd || p.cdd, capa: r.capa ? r.capa.replace('-M.jpg', '-L.jpg') : '', fonte: r.fonte || 'manual' };
+  const dup = book.titulo && state.livros.find(b => norm(b.titulo) === norm(book.titulo) && norm(firstAuthor(b.autores)) === norm(firstAuthor(book.autores)) && (!book.ano || !b.ano || b.ano === book.ano));
+  $('#old-results').innerHTML = '';
+  if (dup) { askCopy(dup); return; }
+  fillForm(book);
+  const st = $('#lookup-status');
+  if (!r.titulo) { st.textContent = 'Preencha os dados do livro e salve. Ele fica com um código interno no lugar do ISBN.'; return; }
+  st.textContent = 'Procurando sinopse e capa…';
+  if (r.key && !book.sinopse) {
+    const w = await getJson(`https://openlibrary.org${r.key}.json`);
+    const desc = typeof w?.description === 'string' ? w.description : w?.description?.value;
+    if (desc) $('#form-book').elements.sinopse.value = cleanText(desc).slice(0, 3000);
+  }
+  const covers = await findCovers(book, [book.capa]);
+  showCoverOptions(covers);
+  if (covers[0]) { $('#form-book').elements.capa.value = covers[0]; $('#cover-preview').src = covers[0]; }
+  st.textContent = `Dados do ${book.fonte}. Confira, complete o que faltar e salve. Como não tem ISBN, o livro fica com um código interno.`;
 }
 
 /* ---------- Leitura do código de barras ---------- */
@@ -522,7 +640,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v45 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v46 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -703,6 +821,9 @@ async function saveBook(ev) {
   f.elements.leituras.value = formatReaders(readersFromForm());
   if (!$('#f-isvol').checked) for (const k of ['obra', 'volume', 'volumes']) f.elements[k].value = '';
   for (const el of f.elements) if (el.name) book[el.name] = fixCaps(el.name, el.value.trim());
+  book.cdd = cleanCdd(book.cdd);
+  // Script antigo da planilha (sem a coluna cdd): guarda o CDD nas notas para não perder.
+  if (serverHasCdd === false && book.cdd && !CDD_NOTE.test(book.notas)) book.notas = [book.notas, 'CDD ' + book.cdd].filter(Boolean).join(' · ');
   try {
     const saved = await api('saveBook', { book });
     const i = state.livros.findIndex(b => b.isbn === saved.isbn);
@@ -716,6 +837,7 @@ function resetAdd() {
   $('#form-book').classList.add('hidden'); $('#form-book').reset();
   $('#isbn-input').value = ''; $('#lookup-status').textContent = '';
   $('#title-input').value = ''; $('#title-results').innerHTML = '';
+  $('#form-old').reset(); $('#old-results').innerHTML = ''; $('#old-box').open = false;
 }
 const persist = () => localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
 
@@ -782,6 +904,7 @@ function collapseWorks(list) {
 }
 let pendingVol = null;   // obra/volume a aplicar no próximo livro adicionado
 let serverHasObra = null;
+let serverHasCdd = null;
 let serverUser = null;
 const myLoan = l => !l.por || norm(l.por) === norm(myName());
 function showWho() {
@@ -956,7 +1079,7 @@ function render() {
   const pos = new Map(L.map((b, i) => [b, i])); // ordem das linhas na planilha = ordem em que foram cadastrados
   const match = (val, f) => !f || (f === '__vazio' ? !String(val || '').trim() : String(val || '').trim() === f);
   const list = L.filter(b =>
-      (!q || norm([b.titulo, b.subtitulo, b.autores, authorsOf(b).join(' '), b.editora, b.isbn, b.assuntos, b.genero, b.localizacao, b.dono, b.leituras, b.obra].join(' ')).includes(q)) &&
+      (!q || norm([b.titulo, b.subtitulo, b.autores, authorsOf(b).join(' '), b.editora, b.isbn, cddOf(b), b.assuntos, b.genero, b.localizacao, b.dono, b.leituras, b.obra].join(' ')).includes(q)) &&
       (!fa || (fa === '__vazio' ? !splitAuthors(b.autores).length : splitAuthors(b.autores).includes(fa))) &&
       match(b.genero, fg) && match(b.localizacao, fl) && match(b.dono, fd) &&
       (!since || regDate(b) >= since) &&
@@ -1294,7 +1417,7 @@ function openImgPicker(kind, name) {
 async function runImgSearch() {
   const q = $('#img-q').value.trim(); if (!q || !pickCtx) return;
   $('#img-google').href = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(pickCtx.kind === 'capa' ? q + ' livro capa' : q);
-  $('#img-google-isbn').classList.toggle('hidden', !(pickCtx.kind === 'capa' && pickCtx.book?.isbn));
+  $('#img-google-isbn').classList.toggle('hidden', !(pickCtx.kind === 'capa' && hasIsbn(pickCtx.book)));
   if (pickCtx.kind === 'capa') $('#img-google-isbn').href = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(pickCtx.book?.isbn || '');
   const grid = $('#img-grid'), ctx = pickCtx;
   grid.innerHTML = '<p class="muted">Buscando imagens…</p>';
@@ -1647,11 +1770,11 @@ function openBook(isbn) {
   const details = [
     b.subtitulo && `<p><b>${esc(b.subtitulo)}</b></p>`,
     b.sinopse ? `<p class="sinopse">${esc(b.sinopse)}</p>` : '<p class="muted"><i>Este livro ainda não tem sinopse.</i></p>',
-    `<p class="muted small">${[b.paginas && b.paginas + ' páginas', b.genero && 'Gênero: ' + b.genero, b.localizacao && 'Onde está: ' + b.localizacao, b.dono && 'Dono: ' + b.dono, +b.exemplares > 1 && b.exemplares + ' exemplares'].filter(Boolean).map(esc).join('<br>')}</p>`,
+    `<p class="muted small">${[b.paginas && b.paginas + ' páginas', b.genero && 'Gênero: ' + b.genero, cddOf(b) && 'CDD: ' + cddOf(b), b.localizacao && 'Onde está: ' + b.localizacao, b.dono && 'Dono: ' + b.dono, +b.exemplares > 1 && b.exemplares + ' exemplares'].filter(Boolean).map(esc).join('<br>')}</p>`,
     others.length && `<p class="muted small">Também leram: ${others.map(r => esc(r.nome) + (r.lendo ? ' (lendo)' : r.quero ? ' (quer ler)' : r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>`,
     hist.length && `<p class="muted small">Empréstimos: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>`
   ].filter(Boolean).join('');
-  $('#dlg-isbn').textContent = 'ISBN ' + b.isbn;
+  $('#dlg-isbn').textContent = (hasIsbn(b) ? 'ISBN ' + b.isbn : 'Sem ISBN') + (cddOf(b) ? ' · CDD ' + cddOf(b) : '');
   $('#dlg-book-body').innerHTML = volNavHtml() + `
     <button type="button" class="flip" aria-label="Virar a capa e ver a sinopse">
       <div class="flip-in">
@@ -1940,6 +2063,17 @@ $('#form-isbn').onsubmit = e => { e.preventDefault(); handleIsbn($('#isbn-input'
 $('#form-title').onsubmit = e => { e.preventDefault(); $('#title-input').blur(); runTitleSearch(); };
 $('#title-results').onclick = e => { const b = e.target.closest('[data-isbn]'); if (!b) return;
   $('#title-results').innerHTML = ''; handleIsbn(b.dataset.isbn); };
+$('#form-old').onsubmit = e => { e.preventDefault(); document.activeElement?.blur(); runOldSearch(); };
+$('#btn-old-manual').onclick = () => fillOldBook();
+$('#old-results').onclick = e => {
+  if (e.target.closest('[data-old-manual]')) { fillOldBook(); return; }
+  if (e.target.closest('[data-old-back]')) { runOldSearch(); return; }
+  const b = e.target.closest('[data-old]'); if (!b) return;
+  const r = oldResults[+b.dataset.old]; if (!r) return;
+  if (r.tipo === 'obra') { showEditions(r); return; }
+  if (r.isbn) { $('#old-results').innerHTML = ''; handleIsbn(r.isbn); return; }
+  fillOldBook(r);
+};
 $('#form-book').onsubmit = saveBook;
 $('#form-book').addEventListener('change', e => { const el = e.target; if (TITLE_FIELDS.has(el.name) || TEXT_FIELDS.has(el.name)) el.value = fixCaps(el.name, el.value); });
 $('#f-isvol').onchange = e => {
