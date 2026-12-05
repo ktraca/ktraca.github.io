@@ -221,6 +221,23 @@
         <button type="submit" class="ic-btn" aria-label="Buscar título"><svg><use href="#i-search"/></svg></button>
       </form>
       <div id="title-results" class="title-results"></div>
+      <details id="old-box" class="old-box">
+        <summary>Livro antigo, sem ISBN? Busque por título, autor ou CDD</summary>
+        <form id="form-old">
+          <p class="muted small">O CDD (ex.: 869.3) diz o assunto do livro, não qual livro é. Por isso ele serve de filtro: use junto com o título ou o autor.</p>
+          <label>Título <input name="titulo" autocomplete="off"></label>
+          <div class="row">
+            <label class="grow">Autor <input name="autor" autocomplete="off"></label>
+            <label class="grow">Editora <input name="editora" autocomplete="off"></label>
+          </div>
+          <label>CDD <input name="cdd" inputmode="decimal" placeholder="ex.: 869.3" autocomplete="off"></label>
+          <div class="row">
+            <button type="button" id="btn-old-manual">Preencher à mão</button>
+            <button type="submit" class="primary grow">Buscar</button>
+          </div>
+        </form>
+        <div id="old-results" class="title-results"></div>
+      </details>
       </div>
       <p id="lookup-status" class="muted"></p>
 
@@ -236,7 +253,10 @@
         </div>
         <div id="cover-options"></div>
         <h4 class="fs">Dados do livro</h4>
-        <label>ISBN <input name="isbn" readonly></label>
+        <div class="row">
+          <label class="grow"><span id="f-isbn-lbl">ISBN</span> <input name="isbn" readonly></label>
+          <label class="w5">CDD <input name="cdd" inputmode="decimal" placeholder="ex.: 869.3"></label>
+        </div>
         <label>Título <input name="titulo" required></label>
         <label>Subtítulo <input name="subtitulo"></label>
         <label>Autores <input name="autores"></label>
@@ -309,7 +329,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v45</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v46</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->

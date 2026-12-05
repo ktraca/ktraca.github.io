@@ -25,7 +25,7 @@ const ABA_LIVROS = 'Livros';
 const ABA_EMPRESTIMOS = 'Empréstimos';
 const COLS_LIVROS = ['isbn', 'titulo', 'subtitulo', 'autores', 'editora', 'ano', 'paginas',
   'assuntos', 'sinopse', 'capa', 'fonte', 'localizacao', 'notas', 'cadastrado_em',
-  'dono', 'genero', 'leituras', 'obra', 'volume', 'volumes', 'exemplares'];
+  'dono', 'genero', 'leituras', 'obra', 'volume', 'volumes', 'exemplares', 'cdd'];
 const COLS_EMPRESTIMOS = ['id', 'isbn', 'titulo', 'pessoa', 'contato', 'data_emprestimo',
   'devolver_ate', 'data_devolucao', 'notas', 'por'];
 const ABA_IMAGENS = 'Imagens';

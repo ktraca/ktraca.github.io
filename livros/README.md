@@ -41,9 +41,21 @@ O que você editar fica na aba Imagens da planilha (tipos `autor-bio` e `autor-g
 2. Abra o menu ☰ › Configurações e cole a URL do App da Web e a chave (TOKEN).
 3. Para instalar, use "Adicionar à tela inicial" no menu do navegador.
 
+## Livros antigos, sem ISBN
+
+Na tela Adicionar, abra "Livro antigo, sem ISBN?" e busque pelo título, autor, editora e/ou CDD.
+O CDD (Classificação Decimal de Dewey, ex.: 869.3) indica o **assunto** do livro, não um livro específico,
+por isso ele filtra a busca (no Open Library) em vez de achar o livro sozinho. Ao tocar numa obra, o app
+mostra as edições, com as antigas (sem ISBN) primeiro. O livro é salvo com um código interno
+(`SEM-ISBN-...`) no lugar do ISBN, e o CDD vai para a coluna `cdd`. Se digitar um CDD no campo do ISBN,
+o app abre essa busca sozinho.
+
+> A coluna `cdd` é nova (v46): atualize o script da planilha (Implantar > Gerenciar implantações > Editar > Nova versão).
+> Enquanto não atualizar, o CDD é guardado nas Notas.
+
 ## Colunas da planilha
 
 **Livros:** isbn, titulo, subtitulo, autores, editora, ano, paginas, assuntos, sinopse, capa,
-fonte, localizacao, notas, cadastrado_em
+fonte, localizacao, notas, cadastrado_em, dono, genero, leituras, obra, volume, volumes, exemplares, cdd
 
 **Empréstimos:** id, isbn, titulo, pessoa, contato, data_emprestimo, devolver_ate, data_devolucao, notas
