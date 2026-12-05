@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v41 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v42 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -691,21 +691,23 @@ function showWho() {
 
 function bookCard(b, opts = {}) {
   const l = openLoan(b.isbn);
-  const tags = [];
+  // Marcas de status: círculos com os ícones (Já li em verde)
+  const mk = (cls, ic, label) => `<span class="mk ${cls}" title="${esc(label)}" role="img" aria-label="${esc(label)}"><svg><use href="#${ic}"/></svg></span>`;
+  const marks = [];
+  if (readByMe(b)) marks.push(mk('read', 'i-read', 'Já li'));
   if (opts.tags !== false) {
-    if (readingByMe(b)) tags.push('<span class="tag">Lendo</span>');
-    if (wantByMe(b)) tags.push('<span class="tag">Quero ler</span>');
-    if (l) tags.push(`<span class="tag ${isLate(l) ? 'late' : ''}">Emprestado a ${esc(l.pessoa)}</span>`);
+    if (readingByMe(b)) marks.push(mk('', 'i-reading', 'Lendo'));
+    if (wantByMe(b)) marks.push(mk('', 'i-want', 'Quero ler'));
   }
+  if (l) marks.push(mk(isLate(l) ? 'late' : '', 'i-lent', `Emprestado a ${l.pessoa}${isLate(l) ? ' (atrasado)' : ''}`));
   const vol = isVol(b), first = vol ? (workVolumes(b).find(x => x.capa) || b) : b;
-  return `<article class="bk" data-isbn="${esc(b.isbn)}" tabindex="0">
+  return `<article class="bk" data-isbn="${esc(b.isbn)}" tabindex="0" style="--mk:${marks.length}">
     <div class="cv">${coverHtml(first)}${vol ? `<span class="vol">${workTotal(b)} vol.</span>` : ''}</div>
     <div class="t">${esc(vol ? b.obra : b.titulo)}</div>
     <div class="a">${esc(authorsOf(b).join(', '))}</div>
     <div class="e">${esc(b.editora)}</div>
     <div class="y">${esc(b.ano)}</div>
-    ${tags.join('')}
-    ${readByMe(b) ? '<span class="ok" title="Já li"><svg><use href="#i-check"/></svg></span>' : ''}
+    ${marks.length ? `<div class="marks">${marks.join('')}</div>` : ''}
   </article>`;
 }
 
