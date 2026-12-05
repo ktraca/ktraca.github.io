@@ -337,9 +337,21 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .authors-bar .search { margin: 0; }
 .authors-bar select { width: auto; margin: 0; border-radius: 99px; padding: 11px 12px; }
 .author-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 8px; }
-.author-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
-  padding: 20px 18px 18px; display: flex; flex-direction: column; align-items: center; text-align: center; cursor: pointer; }
-.author-card:active { transform: scale(.99); }
+.author-card { perspective: 1400px; cursor: pointer; border-radius: 16px; }
+.author-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.ac-inner { display: grid; height: 100%; transition: transform .6s cubic-bezier(.3,.7,.2,1); transform-style: preserve-3d; }
+.author-card.flipped .ac-inner { transform: rotateY(180deg); }
+.ac-face { grid-area: 1 / 1; position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
+  padding: 20px 18px 16px; display: flex; flex-direction: column; align-items: center; text-align: center;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.ac-back { transform: rotateY(180deg); align-items: stretch; text-align: left; }
+.ac-back h3 { font-size: 1.15rem; padding-right: 40px; margin-bottom: 10px; }
+.ac-back .bio-text { flex: 1; }
+.ac-edit { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: var(--accent-2); color: var(--ink); display: grid; place-items: center; z-index: 1; }
+.ac-edit svg { width: 20px; height: 20px; }
+.ac-edit:active { background: var(--line); }
+.ac-hint { margin-top: auto; padding-top: 12px; font-size: .75rem; color: var(--muted); align-self: center; }
 .author-card .circle { width: 96px; height: 96px; margin: 0 0 10px; font-size: 1.8rem; }
 .author-card h3 { font-size: 1.35rem; line-height: 1.2; }
 .count-link { display: inline-block; margin: 4px 0 12px; font-size: .9rem; color: var(--muted); text-decoration: none;
@@ -347,10 +359,11 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .bio-box { align-self: stretch; text-align: left; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); }
 .author-card .lbl { display: block; font: 600 .72rem/1.2 var(--serif); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .bio-text { margin: 0; font-size: .9rem; line-height: 1.5; }
-.author-card .bio-text { display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; }
-.genres { align-self: stretch; text-align: left; margin-top: 12px; }
+.genres { align-self: stretch; text-align: left; margin-top: 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.author-card.editing { cursor: default; text-align: left; align-items: stretch; margin-top: 8px; }
+@media (prefers-reduced-motion: reduce) { .ac-inner { transition: none; } }
+.author-card.editing { cursor: default; text-align: left; display: flex; flex-direction: column; align-items: stretch; margin-top: 8px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); padding: 20px 18px 18px; perspective: none; }
 .author-card.editing:active { transform: none; }
 .author-card.editing #ae-pic { align-self: center; margin: 0; }
 .author-card.editing .center { text-align: center; margin: 6px 0 0; }
@@ -366,3 +379,4 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .shelf-author .chips { margin-bottom: 12px; }
 #shelf-edit { display: inline-flex; align-items: center; gap: 6px; }
 #shelf-edit svg { width: 18px; height: 18px; }
+.ac-back .bio-text { display: -webkit-box; -webkit-line-clamp: 14; -webkit-box-orient: vertical; overflow: hidden; }
