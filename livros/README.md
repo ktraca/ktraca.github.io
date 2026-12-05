@@ -33,6 +33,9 @@ Se você apagar uma das abas, o script cria de novo no próximo uso.
 
 Na tela inicial ficam os livros que você está lendo e os que já leu, os autores (com foto da Wikipedia ou do Open Library) e os gêneros. Para marcar um livro como "Estou lendo", abra o livro e toque no botão. Para guardar na sua lista de leitura, toque em "Quero ler". Isso fica gravado na coluna leituras como `Nome (lendo AAAA-MM-DD)` ou `Nome (quero ler AAAA-MM-DD)`.
 
+Na página **Autores** (toque em "Autores" no Início ou no menu ☰) cada autor tem um card com foto, nome,
+quantidade de livros, uma biografia curta resumida da Wikipedia e os gêneros. Toque no card para editar.
+O que você editar fica na aba Imagens da planilha (tipos `autor-bio` e `autor-generos`).
 
 1. Abra https://ktraca.github.io/livros/ no celular.
 2. Abra o menu ☰ › Configurações e cole a URL do App da Web e a chave (TOKEN).
