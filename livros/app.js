@@ -512,7 +512,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v43 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v44 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1657,9 +1657,18 @@ function openBook(isbn) {
   fl.classList.toggle('hidden', !!l);
   if (!same) $('#lend-panel').classList.add('hidden');
   if (!$('#dlg-book').open) { $('#dlg-book').showModal(); $('#dlg-book').scrollTop = 0; }
+  centerVolDot();
 }
 
 let volCtx = null;
+// Centraliza a bolinha do volume atual dentro do carrossel de bolinhas.
+function centerVolDot() {
+  const box = document.querySelector('#dlg-book-body .volnav .dots'), on = box?.querySelector('i.on');
+  if (!box || !on) return;
+  const prev = box.style.scrollBehavior; box.style.scrollBehavior = 'auto';
+  box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
+  box.style.scrollBehavior = prev;
+}
 function volNavHtml() {
   if (!volCtx) return '';
   const { total, n } = volCtx, have = new Set(state.livros.filter(x => isVol(x) && workKey(x) === volCtx.key).map(volNum));
@@ -1692,6 +1701,7 @@ function showMissingVolume(n) {
       <button type="button" data-addvol="noisbn">Cadastrar sem ISBN</button>
     </div>`;
   state.current = sib;
+  centerVolDot();
 }
 function addVolume(how) {
   const { obra, n, total, key } = volCtx;
