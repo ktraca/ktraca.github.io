@@ -419,7 +419,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v40 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v41 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -684,7 +684,7 @@ const myLoan = l => !l.por || norm(l.por) === norm(myName());
 function showWho() {
   const nm = myName();
   $('#hello .av').textContent = nm.slice(0, 1).toUpperCase();
-  $('#hello b').textContent = nm;
+  $('#hello').setAttribute('aria-label', `Usuário: ${nm} (trocar nas configurações)`); $('#hello').title = nm;
   const el = $('#who'); if (!el) return;
   el.textContent = `Usando como ${myName()}` + (serverUser ? '' : serverUser === '' ? ' (chave geral)' : '');
 }
@@ -758,7 +758,7 @@ function renderHome() {
   document.querySelectorAll('.seg [data-shelf]').forEach(t => {
     const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
     const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read), emprestimos: state.emprestimos.filter(l => !l.data_devolucao && myLoan(l)) }[t.dataset.shelf].length;
-    t.innerHTML = `<svg><use href="#${t.dataset.ic}"/></svg><span class="lbl">${sh}</span><span class="count">${n || ''}</span>`;
+    t.innerHTML = `<svg><use href="#${t.dataset.ic}"/></svg><span class="lbl">${sh}</span>`; t.title = `${sh}: ${n}`;
   });
   const lists = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read) };
   const EMPTY = { lendo: 'Nenhum livro em leitura. Abra um livro e toque em "Lendo".',
