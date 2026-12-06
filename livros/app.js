@@ -409,16 +409,20 @@ function fillForm(book) {
   f.scrollIntoView({ behavior: 'smooth' });
 }
 
-function askCopy(existing) {
+// onNew: quando existe, oferece criar um cadastro novo e separado (outra edição ou editora).
+function askCopy(existing, onNew) {
   const st = $('#lookup-status');
   $('#form-book').classList.add('hidden');
-  st.innerHTML = `<span class="copy-ask"><b>"${esc(existing.titulo)}" já está no acervo.</b> É mais um exemplar?
+  const ed = [existing.editora, existing.ano].filter(Boolean).join(', ');
+  st.innerHTML = `<span class="copy-ask"><b>"${esc(existing.titulo)}" já está no acervo</b>${ed ? ` (${esc(ed)})` : ''}. É mais um exemplar desta mesma edição?
     <span class="row"><button type="button" class="primary small" data-copy="1">Sim, mais um exemplar</button>
-    <button type="button" class="small" data-copy="0">Não, só abrir o cadastro</button></span></span>`;
+    ${onNew ? '<button type="button" class="small" data-copy="new">Não, é outra edição: cadastro novo</button>' : ''}
+    <button type="button" class="small" data-copy="0">Só abrir o cadastro existente</button></span></span>`;
   st.onclick = e => {
     const b = e.target.closest('[data-copy]'); if (!b) return;
     st.onclick = null;
-    if (b.dataset.copy === '1') {
+    if (b.dataset.copy === 'new') { st.textContent = ''; onNew(); }
+    else if (b.dataset.copy === '1') {
       const n = (parseInt(existing.exemplares, 10) || 1) + 1;
       const donos = String(existing.dono || '').split(/\s*;\s*/).filter(Boolean);
       if (!donos.some(d => norm(d) === norm(myName()))) donos.push(myName());
@@ -576,14 +580,15 @@ async function showEditions(w) {
     <button type="button" class="small" data-old="${base}">Usar os dados gerais da obra</button>` +
     eds.map((r, i) => oldRow(r, base + 1 + i)).join('');
 }
-async function fillOldBook(r = {}) {
+async function fillOldBook(r = {}, opts = {}) {
   const p = oldParams();
   const book = { isbn: newKey(), titulo: r.titulo || p.titulo, subtitulo: r.subtitulo || '', autores: r.autores || p.autor,
     editora: r.editora || p.editora, ano: String(r.ano || ''), paginas: String(r.paginas || ''), assuntos: r.assuntos || '',
     sinopse: r.sinopse || '', cdd: r.cdd || p.cdd, capa: r.capa ? r.capa.replace('-M.jpg', '-L.jpg') : '', fonte: r.fonte || 'manual' };
-  const dup = book.titulo && state.livros.find(b => norm(b.titulo) === norm(book.titulo) && norm(firstAuthor(b.autores)) === norm(firstAuthor(book.autores)) && (!book.ano || !b.ano || b.ano === book.ano));
+  const dup = book.titulo && state.livros.find(b => norm(b.titulo) === norm(book.titulo) && norm(firstAuthor(b.autores)) === norm(firstAuthor(book.autores)) && (!book.ano || !b.ano || b.ano === book.ano)
+    && (!book.editora || !b.editora || norm(b.editora) === norm(book.editora)));
   $('#old-results').innerHTML = '';
-  if (dup) { askCopy(dup); return; }
+  if (dup && !opts.novo) { askCopy(dup, () => fillOldBook(r, { novo: true })); return; }
   fillForm(book);
   const st = $('#lookup-status');
   if (!r.titulo) { st.textContent = 'Preencha os dados do livro e salve. Ele fica com um código interno no lugar do ISBN.'; return; }
@@ -642,7 +647,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v49 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v50 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
