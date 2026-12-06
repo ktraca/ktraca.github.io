@@ -56,7 +56,7 @@ async function loadAll() {
   try {
     const data = await api('list');
     state.livros = data.livros; state.emprestimos = data.emprestimos;
-    if (data.livros.length) { serverHasObra = 'obra' in data.livros[0] && 'exemplares' in data.livros[0]; serverHasCdd = 'cdd' in data.livros[0]; }
+    if (data.livros.length) { serverHasObra = 'obra' in data.livros[0] && 'exemplares' in data.livros[0]; serverHasCdd = 'cdd' in data.livros[0]; serverHasBox = 'box' in data.livros[0]; }
     if (data.usuario && data.usuario !== cfg().nome) localStorage.setItem('livros.cfg', JSON.stringify({ ...cfg(), nome: data.usuario }));
     serverUser = data.usuario || '';
     showWho();
@@ -398,6 +398,8 @@ function fillForm(book) {
     for (const k of ['obra', 'volume', 'volumes']) f.elements[k].value = pendingVol[k];
   $('#f-isvol').checked = !!f.elements.obra.value.trim();
   $('#vol-fields').classList.toggle('hidden', !$('#f-isvol').checked);
+  if (pendingBox && !book.box && !state.livros.some(b => b.isbn === book.isbn) && boxById(pendingBox)) f.elements.box.value = pendingBox;
+  setBoxFields(f.elements.box.value);
   $('#readers').innerHTML = '';
   parseReaders(book.leituras).forEach(r => addReaderRow(r));
   fillDatalists();
@@ -640,7 +642,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v46 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v47 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -822,6 +824,9 @@ async function saveBook(ev) {
   if (!$('#f-isvol').checked) for (const k of ['obra', 'volume', 'volumes']) f.elements[k].value = '';
   for (const el of f.elements) if (el.name) book[el.name] = fixCaps(el.name, el.value.trim());
   book.cdd = cleanCdd(book.cdd);
+  const boxSelf = $('#f-isbox').checked && $('#f-boxrole').value === 'box';
+  if (boxSelf) Object.assign(book, { box: book.isbn, volumes: String(parseInt($('#f-boxqtd').value, 10) || ''), obra: '', volume: '' });
+  else book.box = $('#f-isbox').checked ? $('#f-boxsel').value : '';
   // Script antigo da planilha (sem a coluna cdd): guarda o CDD nas notas para não perder.
   if (serverHasCdd === false && book.cdd && !CDD_NOTE.test(book.notas)) book.notas = [book.notas, 'CDD ' + book.cdd].filter(Boolean).join(' · ');
   try {
@@ -829,7 +834,10 @@ async function saveBook(ev) {
     const i = state.livros.findIndex(b => b.isbn === saved.isbn);
     if (i >= 0) state.livros[i] = saved; else state.livros.push(saved);
     persist(); render(); pendingVol = null;
-    toast((book.obra || +book.exemplares > 1) && serverHasObra === false ? '⚠️ Salvo, mas atualize o script da planilha para guardar obra e volume.' : 'Livro salvo na planilha ✔️', (book.obra || +book.exemplares > 1) && serverHasObra === false ? 6000 : 2500);
+    const newBox = boxSelf && !isEdit();
+    if (newBox) pendingBox = saved.isbn;
+    const warn = (book.obra || +book.exemplares > 1) && serverHasObra === false ? 'obra e volume' : book.box && serverHasBox === false ? 'o box' : '';
+    toast(warn ? `⚠️ Salvo, mas atualize o script da planilha para guardar ${warn}.` : newBox ? 'Box salvo ✔️ Agora escaneie os livros dele.' : 'Livro salvo na planilha ✔️', warn ? 6000 : 2500);
     if (isEdit()) { state.current = saved; setTimeout(() => go('#catalogo'), 700); } else resetAdd();
   } catch (e) { toast('⚠️ ' + e.message); } finally { btn.disabled = false; }
 }
@@ -838,6 +846,7 @@ function resetAdd() {
   $('#isbn-input').value = ''; $('#lookup-status').textContent = '';
   $('#title-input').value = ''; $('#title-results').innerHTML = '';
   $('#form-old').reset(); $('#old-results').innerHTML = ''; $('#old-box').open = false;
+  showBoxBanner();
 }
 const persist = () => localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
 
@@ -892,9 +901,12 @@ const workKey = b => norm(b.obra);
 const volNum = b => parseInt(b.volume, 10) || 0;
 const workVolumes = b => state.livros.filter(x => isVol(x) && workKey(x) === workKey(b)).sort((a, c) => volNum(a) - volNum(c));
 function workTotal(b) { const vs = workVolumes(b); return Math.max(vs.length, ...vs.map(x => parseInt(x.volumes, 10) || 0), volNum(b)); }
-function collapseWorks(list) {
+// boxes = true: o box e os livros dele viram um card só (o do box).
+function collapseWorks(list, boxes = false) {
   const seen = new Map(), out = [];
   for (const b of list) {
+    const bx = boxes ? (isBox(b) ? b : boxOf(b)) : null;
+    if (bx) { const k = 'box:' + bx.isbn; if (!seen.has(k)) { seen.set(k, out.length); out.push(bx); } continue; }
     if (!isVol(b)) { out.push(b); continue; }
     const k = workKey(b);
     if (seen.has(k)) { const i = seen.get(k); if (volNum(b) < volNum(out[i])) out[i] = b; continue; }
@@ -902,6 +914,23 @@ function collapseWorks(list) {
   }
   return out;
 }
+/* ---------- Box (caixa com vários livros, com ISBN próprio) ---------- */
+// Na planilha: o próprio box tem na coluna box o seu próprio ISBN, e em volumes a quantidade de livros.
+// Cada livro do box tem na coluna box o ISBN do box. Um livro do box também pode ser volume de uma obra.
+const isBox = b => !!(b && String(b.box || '').trim() && String(b.box).trim() === String(b.isbn));
+const inBox = b => !!(b && String(b.box || '').trim() && String(b.box).trim() !== String(b.isbn));
+const boxById = id => state.livros.find(x => String(x.isbn) === String(id) && isBox(x));
+const boxOf = b => inBox(b) ? boxById(String(b.box).trim()) : null;
+const allBoxes = () => state.livros.filter(isBox).sort((a, c) => String(a.titulo).localeCompare(String(c.titulo), 'pt-BR'));
+function boxItems(bx) {
+  const pos = new Map(state.livros.map((b, i) => [b, i]));
+  return state.livros.filter(x => inBox(x) && String(x.box).trim() === String(bx.isbn))
+    .sort((a, c) => (volNum(a) - volNum(c)) || pos.get(a) - pos.get(c));
+}
+const boxTotal = bx => Math.max(parseInt(bx.volumes, 10) || 0, boxItems(bx).length);
+let pendingBox = null;   // ISBN do box em que os próximos livros adicionados vão entrar
+let boxCtx = null;
+let serverHasBox = null;
 let pendingVol = null;   // obra/volume a aplicar no próximo livro adicionado
 let serverHasObra = null;
 let serverHasCdd = null;
@@ -926,9 +955,11 @@ function bookCard(b, opts = {}) {
     if (wantByMe(b)) marks.push(mk('', 'i-want', 'Quero ler'));
   }
   if (l) marks.push(mk(isLate(l) ? 'late' : '', 'i-lent', `Emprestado a ${l.pessoa}${isLate(l) ? ' (atrasado)' : ''}`));
-  const vol = isVol(b), first = vol ? (workVolumes(b).find(x => x.capa) || b) : b;
+  const bx = isBox(b), vol = !bx && isVol(b);
+  const first = bx ? (b.capa ? b : boxItems(b).find(x => x.capa) || b) : vol ? (workVolumes(b).find(x => x.capa) || b) : b;
+  const badge = bx ? `<span class="vol box"><svg><use href="#i-box"/></svg>Box · ${boxTotal(b)}</span>` : vol ? `<span class="vol">${workTotal(b)} vol.</span>` : '';
   return `<article class="bk" data-isbn="${esc(b.isbn)}" tabindex="0" style="--mk:${marks.length}">
-    <div class="cv">${coverHtml(first)}${vol ? `<span class="vol">${workTotal(b)} vol.</span>` : ''}</div>
+    <div class="cv">${coverHtml(first)}${badge}</div>
     <div class="t">${esc(vol ? b.obra : b.titulo)}</div>
     <div class="a">${esc(authorsOf(b).join(', '))}</div>
     <div class="e">${esc(b.editora)}</div>
@@ -966,7 +997,7 @@ function syncPager(smooth) {
 if (!SHELVES[homeShelf]) homeShelf = 'lendo';
 function groups(keyFn) {
   const m = new Map();
-  for (const b of state.livros) for (const name of keyFn(b)) {
+  for (const b of state.livros) if (!isBox(b)) for (const name of keyFn(b)) {
     const k = norm(name); if (!k) continue;
     if (!m.has(k)) m.set(k, { name, books: [] });
     m.get(k).books.push(b);
@@ -1079,7 +1110,7 @@ function render() {
   const pos = new Map(L.map((b, i) => [b, i])); // ordem das linhas na planilha = ordem em que foram cadastrados
   const match = (val, f) => !f || (f === '__vazio' ? !String(val || '').trim() : String(val || '').trim() === f);
   const list = L.filter(b =>
-      (!q || norm([b.titulo, b.subtitulo, b.autores, authorsOf(b).join(' '), b.editora, b.isbn, cddOf(b), b.assuntos, b.genero, b.localizacao, b.dono, b.leituras, b.obra].join(' ')).includes(q)) &&
+      (!q || norm([b.titulo, b.subtitulo, b.autores, authorsOf(b).join(' '), b.editora, b.isbn, cddOf(b), b.assuntos, b.genero, b.localizacao, b.dono, b.leituras, b.obra, boxOf(b)?.titulo].join(' ')).includes(q)) &&
       (!fa || (fa === '__vazio' ? !splitAuthors(b.autores).length : splitAuthors(b.autores).includes(fa))) &&
       match(b.genero, fg) && match(b.localizacao, fl) && match(b.dono, fd) &&
       (!since || regDate(b) >= since) &&
@@ -1099,8 +1130,9 @@ function render() {
     });
   const nf = [fa, fg, fl, fd, st, fr].filter(Boolean).length;
   $('#filter-count').textContent = nf; $('#filter-count').classList.toggle('hidden', !nf);
-  const shown = collapseWorks(list);
-  $('#list-count').textContent = `${shown.length} de ${collapseWorks(L).length} livros`;
+  // Sem texto na busca, o box aparece como um card só; buscando, os livros do box aparecem um a um.
+  const shown = collapseWorks(list, !q);
+  $('#list-count').textContent = `${shown.length} de ${collapseWorks(L, !q).length} livros`;
   const grp = $('#f-group').value;
   if (grp) {
     const groups = new Map();
@@ -1754,9 +1786,12 @@ $('#shelf-edit').onclick = () => replaceAuthorRoute('#autor-editar/' + encodeURI
 /* ---------- Detalhe do livro ---------- */
 function openBook(isbn) {
   const b = state.livros.find(x => x.isbn === isbn); if (!b) return;
+  if (isBox(b)) { openBox(b); return; }
   const same = state.current === b && $('#dlg-book').open;
   state.current = b;
   volCtx = isVol(b) ? { obra: b.obra, key: workKey(b), total: workTotal(b), n: volNum(b) || 1 } : null;
+  const bxo = boxOf(b), items = bxo ? boxItems(bxo) : [];
+  boxCtx = bxo ? { box: bxo, items, i: items.indexOf(b) } : null;
   $('#btn-edit').classList.remove('hidden'); $('#btn-delete').classList.remove('hidden');
   const l = openLoan(isbn);
   const hist = state.emprestimos.filter(x => x.isbn === isbn);
@@ -1775,7 +1810,7 @@ function openBook(isbn) {
     hist.length && `<p class="muted small">Empréstimos: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>`
   ].filter(Boolean).join('');
   $('#dlg-isbn').textContent = (hasIsbn(b) ? 'ISBN ' + b.isbn : 'Sem ISBN') + (cddOf(b) ? ' · CDD ' + cddOf(b) : '');
-  $('#dlg-book-body').innerHTML = volNavHtml() + `
+  $('#dlg-book-body').innerHTML = volNavHtml() + boxBarHtml() + `
     <button type="button" class="flip" aria-label="Virar a capa e ver a sinopse">
       <div class="flip-in">
         <div class="face front">${coverHtml(b)}<span class="flip-hint">Sinopse</span></div>
@@ -1796,6 +1831,96 @@ function openBook(isbn) {
   if (!same) $('#lend-panel').classList.add('hidden');
   if (!$('#dlg-book').open) { $('#dlg-book').showModal(); $('#dlg-book').scrollTop = 0; }
   centerVolDot();
+}
+
+// Janela do box: capa, dados e as capas dos livros que já estão cadastrados nele.
+function openBox(b) {
+  state.current = b; volCtx = null; boxCtx = null;
+  $('#btn-edit').classList.remove('hidden'); $('#btn-delete').classList.remove('hidden');
+  $('#lend-panel').classList.add('hidden'); $('#loan-info').innerHTML = '';
+  const items = boxItems(b), total = boxTotal(b), falta = Math.max(0, total - items.length);
+  const authorLinks = authorsOf(b).map(a => `<a href="#autor/${encodeURIComponent(a)}" data-close>${esc(a)}</a>`).join(', ');
+  const details = [
+    b.subtitulo && `<p><b>${esc(b.subtitulo)}</b></p>`,
+    b.sinopse ? `<p class="sinopse">${esc(b.sinopse)}</p>` : '<p class="muted"><i>Este box ainda não tem sinopse.</i></p>',
+    `<p class="muted small">${[b.localizacao && 'Onde está: ' + b.localizacao, b.dono && 'Dono: ' + b.dono].filter(Boolean).map(esc).join('<br>')}</p>`
+  ].filter(Boolean).join('');
+  $('#dlg-isbn').textContent = (hasIsbn(b) ? 'ISBN ' + b.isbn : 'Sem ISBN') + ' · Box';
+  const tiles = items.map(x => `<button type="button" class="bx-it" data-openisbn="${esc(x.isbn)}" title="${esc(x.titulo)}">${coverHtml(x)}</button>`).join('') +
+    Array.from({ length: falta }, () => '<span class="bx-it miss" aria-hidden="true"></span>').join('');
+  $('#dlg-book-body').innerHTML = `
+    <button type="button" class="flip" aria-label="Virar a capa e ver a sinopse">
+      <div class="flip-in">
+        <div class="face front">${coverHtml(b)}<span class="flip-hint">Sinopse</span></div>
+        <div class="face back"><h4>Sinopse</h4>${details}<span class="flip-hint">Voltar à capa</span></div>
+      </div>
+    </button>
+    <h3>${esc(b.titulo)}</h3>
+    ${authorLinks ? `<div class="by">${authorLinks}</div>` : ''}
+    ${b.editora ? `<div class="muted">${esc(b.editora)}</div>` : ''}
+    ${b.ano ? `<div class="muted">${esc(b.ano)}</div>` : ''}
+    <p class="box-count"><svg><use href="#i-box"/></svg><span>Box com ${total || '?'} livros · ${items.length} ${items.length === 1 ? 'cadastrado' : 'cadastrados'}${falta ? `, ${falta === 1 ? 'falta 1' : 'faltam ' + falta}` : ''}</span></p>
+    ${tiles ? `<div class="bx-grid">${tiles}</div>` : ''}
+    <div class="acts2"><button type="button" class="primary" data-addbox><svg><use href="#i-plus"/></svg>Adicionar livro ao box</button></div>`;
+  if (!$('#dlg-book').open) { $('#dlg-book').showModal(); }
+  $('#dlg-book').scrollTop = 0;
+}
+// Barra do livro que está dentro de um box: nome do box (abre o box) e setas para os outros livros dele.
+function boxBarHtml() {
+  if (!boxCtx) return '';
+  const { box, items, i } = boxCtx;
+  const link = `<button type="button" class="box-link" data-openisbn="${esc(box.isbn)}"><svg><use href="#i-box"/></svg><span>${esc(box.titulo)}</span></button>`;
+  if (volCtx) return `<div class="box-chip">${link}</div>`;
+  return `<div class="volnav"><button type="button" class="ic" data-boxstep="-1" aria-label="Livro anterior do box" ${i <= 0 ? 'disabled' : ''}><svg><use href="#i-back"/></svg></button>
+    <div class="grow">${link}<small class="muted">Livro ${i + 1} de ${boxTotal(box)}</small></div>
+    <button type="button" class="ic fwd" data-boxstep="1" aria-label="Próximo livro do box" ${i >= items.length - 1 ? 'disabled' : ''}><svg><use href="#i-back"/></svg></button></div>`;
+}
+function stepBox(d) {
+  if (!boxCtx) return;
+  const nx = boxCtx.items[boxCtx.i + d]; if (!nx) return;
+  const body = $('#dlg-book-body');
+  body.classList.remove('slide-l', 'slide-r'); void body.offsetWidth; body.classList.add(d > 0 ? 'slide-l' : 'slide-r');
+  openBook(nx.isbn); $('#dlg-book').scrollTop = 0;
+}
+function addToBox(bx) {
+  $('#dlg-book').close();
+  pendingBox = bx.isbn;
+  go('#adicionar'); resetAdd();
+}
+// Aviso no topo da tela Adicionar enquanto os livros de um box estão sendo cadastrados.
+function showBoxBanner() {
+  const el = $('#box-banner'), bx = pendingBox && boxById(pendingBox);
+  el.classList.toggle('hidden', !bx || isEdit());
+  if (!bx) { el.innerHTML = ''; return; }
+  const n = boxItems(bx).length, total = boxTotal(bx), done = total && n >= total;
+  el.innerHTML = `<svg><use href="#i-box"/></svg><div class="grow"><b>${done ? 'Box completo!' : 'Cadastrando livros do box'} · ${n} de ${total || '?'}</b><span>${esc(bx.titulo)}</span></div>
+    <button type="button" class="small" data-boxstop>${done ? 'Concluir' : 'Parar'}</button>`;
+}
+// Campos do box no formulário.
+function setBoxFields(val) {
+  const f = $('#form-book'), self = !!val && val === f.elements.isbn.value;
+  $('#f-isbox').checked = !!val;
+  $('#f-boxrole').value = self ? 'box' : 'dentro';
+  fillBoxSelect(self ? '' : val);
+  $('#f-boxqtd').value = self ? f.elements.volumes.value : '';
+  syncBoxFields();
+}
+function fillBoxSelect(cur) {
+  const me = $('#form-book').elements.isbn.value;
+  const bs = allBoxes().filter(x => x.isbn !== me);
+  const lost = cur && !bs.some(x => x.isbn === cur) ? `<option value="${esc(cur)}" selected>Box de ISBN ${esc(cur)} (não encontrado)</option>` : '';
+  $('#f-boxsel').innerHTML = lost + bs.map(x => `<option value="${esc(x.isbn)}"${x.isbn === cur ? ' selected' : ''}>${esc(x.titulo)} (${boxItems(x).length} de ${boxTotal(x) || '?'})</option>`).join('') +
+    (!lost && !bs.length ? '<option value="">Nenhum box cadastrado ainda</option>' : '');
+}
+function syncBoxFields() {
+  const on = $('#f-isbox').checked, self = $('#f-boxrole').value === 'box';
+  $('#box-fields').classList.toggle('hidden', !on);
+  $('#box-pick').classList.toggle('hidden', self);
+  $('#box-qtd').classList.toggle('hidden', !self);
+  $('#box-hint').textContent = !on ? '' : self
+    ? 'Use o nome e a foto do box. Depois de salvar, o app já fica pronto para você escanear os livros dele, um por um.'
+    : !allBoxes().length ? 'Cadastre primeiro o box: escaneie o ISBN da caixa e escolha "O próprio box".'
+    : 'Se o livro também for um volume de uma coleção, marque também "Faz parte de uma obra em volumes".';
 }
 
 let volCtx = null;
@@ -1927,7 +2052,8 @@ function show() {
   $('#title').textContent = r.edit ? 'Editar' : TITLES[r.view] || '';
   $('#btn-back').classList.toggle('hidden', r.view === 'home');
   for (const d of ['#dlg-menu', '#dlg-book']) if ($(d).open) $(d).close();
-  if (r.view !== 'add') { stopScan(); editing = false; pendingVol = null; }
+  if (r.view !== 'add') { stopScan(); editing = false; pendingVol = null; pendingBox = null; }
+  showBoxBanner();
   if (r.view === 'shelf') renderShelf();
   if (r.view === 'authors') renderAuthors();
   if (r.view === 'publishers') renderPublishers();
@@ -1943,9 +2069,9 @@ window.addEventListener('hashchange', show);
   const body = $('#dlg-book-body');
   body.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
   body.addEventListener('touchend', e => {
-    if (!volCtx) return;
+    if (!volCtx && !boxCtx) return;
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) stepVolume(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (volCtx ? stepVolume : stepBox)(dx < 0 ? 1 : -1);
   }, { passive: true });
 }
 const go = hash => { if (location.hash === hash) show(); else location.hash = hash; };
@@ -1983,7 +2109,7 @@ const openCard = e => {
 let selecting = false, listShown = [];
 const selected = new Set();
 // Um card de obra em volumes representa todos os volumes.
-const booksOf = isbn => { const b = state.livros.find(x => x.isbn === isbn); return !b ? [] : isVol(b) ? workVolumes(b) : [b]; };
+const booksOf = isbn => { const b = state.livros.find(x => x.isbn === isbn); return !b ? [] : isBox(b) ? [b, ...boxItems(b)] : isVol(b) ? workVolumes(b) : [b]; };
 function markSelection() {
   document.querySelectorAll('#book-list .bk').forEach(c => c.classList.toggle('sel', selected.has(c.dataset.isbn)));
   const n = [...selected].reduce((t, i) => t + booksOf(i).length, 0);
@@ -2037,6 +2163,9 @@ $('#dlg-batch').addEventListener('close', async () => {
 $('#dlg-book').addEventListener('click', e => {
   const vb = e.target.closest('[data-vol]'); if (vb) { stepVolume(+vb.dataset.vol); return; }
   const av = e.target.closest('[data-addvol]'); if (av) { addVolume(av.dataset.addvol); return; }
+  const ob = e.target.closest('[data-openisbn]'); if (ob) { openBook(ob.dataset.openisbn); $('#dlg-book').scrollTop = 0; return; }
+  const bs = e.target.closest('[data-boxstep]'); if (bs) { stepBox(+bs.dataset.boxstep); return; }
+  if (e.target.closest('[data-addbox]')) { addToBox(state.current); return; }
   if (e.target.closest('[data-close]')) $('#dlg-book').close();
   const m = e.target.closest('[data-mark]');
   if (m) { const b = state.current; const cur = readingByMe(b) ? 'lendo' : wantByMe(b) ? 'quero' : readByMe(b) ? 'lido' : '';
@@ -2081,6 +2210,12 @@ $('#f-isvol').onchange = e => {
   $('#vol-fields').classList.toggle('hidden', !on);
   if (on && !f.elements.obra.value) { f.elements.obra.value = f.elements.titulo.value; if (!f.elements.volume.value) f.elements.volume.value = '1'; f.elements.obra.focus(); }
 };
+$('#f-isbox').onchange = () => { fillBoxSelect(pendingBox || ''); syncBoxFields(); };
+$('#f-boxrole').onchange = () => {
+  syncBoxFields();
+  if ($('#f-boxrole').value === 'box' && $('#f-isvol').checked) { $('#f-isvol').checked = false; $('#vol-fields').classList.add('hidden'); }
+};
+$('#box-banner').onclick = e => { if (e.target.closest('[data-boxstop]')) { pendingBox = null; showBoxBanner(); } };
 $('#btn-cancel').onclick = () => isEdit() ? go('#catalogo') : resetAdd();
 $('#search').oninput = render;
 const saveFilters = () => {
@@ -2107,7 +2242,7 @@ $('#btn-edit').onclick = () => {
 };
 $('#btn-delete').onclick = async () => {
   const b = state.current;
-  if (!confirm(`Excluir "${b.titulo}" do acervo?`)) return;
+  if (!confirm(isBox(b) ? `Excluir o box "${b.titulo}"? Os livros dele continuam no catálogo.` : `Excluir "${b.titulo}" do acervo?`)) return;
   try {
     await api('deleteBook', { isbn: b.isbn });
     state.livros = state.livros.filter(x => x.isbn !== b.isbn);

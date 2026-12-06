@@ -443,3 +443,28 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .pc-cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pc-cv .ph-cover { font-size: .62rem; padding: 5px; line-height: 1.1; }
 @media (max-width: 360px) { h1 { font-size: 1.6rem; } }
+
+/* Box (caixa com vários livros) */
+.bk .cv .vol.box { display: inline-flex; align-items: center; gap: 4px; }
+.bk .cv .vol.box svg { width: 13px; height: 13px; stroke-width: 2; }
+.box-banner { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 12px; border-radius: 12px;
+  background: var(--accent-2); border: 1px solid var(--line); }
+.box-banner.hidden { display: none; }
+.box-banner > .grow { min-width: 0; }
+.box-banner b { display: block; font: 600 .95rem var(--display); }
+.box-banner span { display: block; font-size: .85rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.box-count { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 12px 0 8px; font-size: .92rem; }
+.box-count svg { width: 20px; height: 20px; }
+.bx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; margin: 4px 0 8px; }
+.bx-it { aspect-ratio: 2/3; padding: 0; border: 0; border-radius: 5px; overflow: hidden; background: none; box-shadow: var(--shadow); min-height: 0; cursor: pointer; }
+.bx-it img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bx-it .ph-cover { height: 100%; font-size: .55rem; padding: 4px; }
+.bx-it.miss { box-shadow: none; border: 1px dashed var(--muted); opacity: .6; }
+.box-link { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 6px; border: 0; background: none; color: inherit;
+  font: 600 .95rem var(--display); cursor: pointer; min-height: 0; }
+.box-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
+.box-link svg { width: 18px; height: 18px; }
+.volnav small { display: block; }
+.box-chip { text-align: center; margin: -4px 0 8px; }
+#box-fields { margin: 4px 0 8px; }
+.acts2 button svg { width: 18px; height: 18px; vertical-align: -4px; margin-right: 6px; }

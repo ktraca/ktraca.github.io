@@ -44,6 +44,7 @@
     <symbol id="i-lent" viewBox="0 0 24 24"><path d="M3 18.5V6A1.5 1.5 0 0 1 4.5 4.5h7.5v11.5H4.5a1.25 1.25 0 0 0 0 2.5H12"/><circle cx="18" cy="9.8" r="2.5"/><path d="M14.3 19.5c.3-2.7 1.7-4.4 3.7-4.4s3.4 1.7 3.7 4.4"/></symbol>
     <symbol id="i-user-plus" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="3.8"/><path d="M3 20c.8-4 3.6-6 7-6s6.2 2 7 6M19 7.5v6M16 10.5h6"/></symbol>
     <symbol id="i-publisher" viewBox="0 0 24 24"><path d="M3.5 9 12 4.5 20.5 9zM6 9v8.5M10 9v8.5M14 9v8.5M18 9v8.5M3.5 20h17"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M3.5 7.5 12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5 12 11.5l8.5-4M12 11.5v9"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></symbol>
   </svg>
 
@@ -196,6 +197,7 @@
 
     <!-- ADICIONAR -->
     <section id="view-add" class="view">
+      <div id="box-banner" class="box-banner hidden"></div>
       <div class="scan-part">
       <p class="eyebrow">Câmera escâner</p>
       <div id="cam-box">
@@ -283,6 +285,19 @@
           <label class="w4">De <input name="volumes" type="number" min="1" inputmode="numeric" placeholder="total"></label>
         </div>
         <datalist id="dl-obra"></datalist>
+        <label class="inline"><input type="checkbox" id="f-isbox"> Box</label>
+        <div id="box-fields" class="hidden">
+          <label>Este cadastro é
+            <select id="f-boxrole">
+              <option value="dentro">Um livro que está dentro de um box</option>
+              <option value="box">O próprio box (a caixa, com ISBN próprio)</option>
+            </select>
+          </label>
+          <label id="box-pick">Qual box <select id="f-boxsel"></select></label>
+          <label id="box-qtd" class="hidden">Quantidade de livros no box <input id="f-boxqtd" type="number" min="1" inputmode="numeric" placeholder="ex.: 26"></label>
+          <p id="box-hint" class="muted small"></p>
+        </div>
+        <input type="hidden" name="box">
         <h4 class="fs">Leituras</h4>
         <fieldset class="readers">
           <div id="readers"></div>
@@ -329,7 +344,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v46</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v47</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
