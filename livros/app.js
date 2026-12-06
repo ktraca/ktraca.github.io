@@ -647,7 +647,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v50 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v51 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1086,6 +1086,7 @@ function renderShelf() {
   const desc = kind === 'autor' ? photoCache()[key]?.d : '';
   $('#shelf-desc').textContent = desc || '';
   $('#shelf-author').classList.toggle('hidden', kind !== 'autor');
+  $('#shelf-pub-edit').classList.toggle('hidden', kind !== 'editora');
   if (kind === 'autor') {
     const bio = authorBio(g.name);
     $('#shelf-bio').textContent = bio; $('#shelf-bio').classList.toggle('hidden', !bio);
@@ -1171,6 +1172,7 @@ function render() {
   renderAuthors();
   renderPublishers();
   if (route().view === 'authorEdit' && aeName) aePicHtml();
+  if (route().view === 'pubEdit' && peName) pePicHtml();
 }
 
 /* ---------- Fotos dos autores (Wikipedia e Open Library) ---------- */
@@ -1647,6 +1649,8 @@ function publisherCard(g) {
       <div class="ac-title"><h3>${esc(g.name)}</h3><span class="count-link">${countTxt(g.books.length)}</span></div>
     </div>
     <div class="pc-row">${covers}</div>
+    <span class="ac-hint">Toque para ver os livros</span>
+    <button type="button" class="ac-edit" data-edit aria-label="Editar ${esc(g.name)}"><svg><use href="#i-edit"/></svg></button>
   </article>`;
 }
 function renderPublishers() {
@@ -1664,8 +1668,12 @@ $('#pub-q').addEventListener('input', renderPublishers);
 $('#pub-sort').onchange = () => { localStorage.setItem('livros.editoras.ordem', $('#pub-sort').value); renderPublishers(); };
 $('#pub-sort').value = localStorage.getItem('livros.editoras.ordem') || 'livros';
 const openPub = c => go('#editora/' + encodeURIComponent(c.dataset.pub));
-$('#pub-cards').addEventListener('click', e => { const c = e.target.closest('[data-pub]'); if (c) openPub(c); });
-$('#pub-cards').addEventListener('keydown', e => { const c = e.target.closest('[data-pub]'); if (c && e.key === 'Enter') openPub(c); });
+$('#pub-cards').addEventListener('click', e => {
+  const c = e.target.closest('[data-pub]'); if (!c) return;
+  if (e.target.closest('[data-edit]')) { go('#editora-editar/' + encodeURIComponent(c.dataset.pub)); return; }
+  openPub(c);
+});
+$('#pub-cards').addEventListener('keydown', e => { const c = e.target.closest('[data-pub]'); if (c && e.target === c && e.key === 'Enter') openPub(c); });
 
 /* Voltar das páginas de autor leva à lista de autores (a hierarquia está em Navegação). */
 const backToAuthors = () => nav('#autores');
@@ -1772,6 +1780,74 @@ $('#form-author').addEventListener('submit', async ev => {
   } finally { btn.disabled = false; }
 });
 $('#shelf-edit').onclick = () => replaceAuthorRoute('#autor-editar/' + encodeURIComponent(route().name));
+
+/* Editar editora */
+const backToPubs = () => nav('#editoras');
+let peName = '';
+const pubGroup = name => publisherGroups().find(x => norm(x.name) === norm(name)) || { name, books: [] };
+function pePicHtml() {
+  const g = pubGroup(peName);
+  const old = $('#pe-pic'), tmp = document.createElement('div');
+  tmp.innerHTML = `<button type="button" id="pe-pic" ${circleAttrs('editora', g.name).replace('class="circle', 'class="circle big')} aria-label="Trocar logo">${circleInner('editora', g)}</button>`;
+  const pic = tmp.firstElementChild; old.replaceWith(pic);
+  pic.onclick = () => openImgPicker('editora', peName);
+  observePhotos();
+}
+function peMergeHint() {
+  const v = $('#form-pub').elements.nome.value.trim().replace(/\s+/g, ' ');
+  const other = v && norm(v) !== norm(peName) && publisherGroups().find(x => norm(x.name) === norm(v));
+  $('#pe-merge').textContent = other ? `Já existe a editora "${other.name}" (${countTxt(other.books.length)}). Ao salvar, as duas viram uma só.` : '';
+  $('#pe-merge').classList.toggle('hidden', !other);
+}
+function openPubEdit(name) {
+  peName = pubGroup(name).name;
+  $('#title').textContent = 'Editar editora';
+  const f = $('#form-pub');
+  f.elements.nome.value = peName;
+  const n = pubGroup(peName).books.length;
+  $('#pe-count').textContent = `${countTxt(n)} no seu acervo ›`;
+  $('#pe-count').onclick = e => { e.preventDefault(); navReplace('#editora/' + encodeURIComponent(peName)); };
+  pePicHtml(); peMergeHint();
+}
+$('#form-pub').elements.nome.addEventListener('input', peMergeHint);
+$('#pe-cancel').onclick = backToPubs;
+$('#form-pub').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = ev.target, btn = $('#pe-save');
+  const oldName = peName, newName = f.elements.nome.value.trim().replace(/\s+/g, ' ');
+  if (!newName) return;
+  if (newName === oldName) { backToPubs(); return; }
+  // Troca o nome em todos os cadastros com essa editora (inclusive o do box, que não aparece na lista).
+  const books = state.livros.filter(b => norm(String(b.editora || '').trim()) === norm(oldName));
+  btn.disabled = true;
+  let fail = 0, i = 0;
+  try {
+    for (const b of books) {
+      toast(`Atualizando livros ${++i} de ${books.length}…`, 60000);
+      try {
+        const saved = await api('saveBook', { book: { ...b, editora: newName } });
+        const k = state.livros.findIndex(x => x.isbn === saved.isbn);
+        if (k >= 0) state.livros[k] = { ...state.livros[k], ...saved };
+      } catch { fail++; }
+    }
+    persist();
+    // Leva junto o logo (o escolhido à mão ou o encontrado automaticamente).
+    if (norm(oldName) !== norm(newName)) {
+      const lg = logoCache()[norm(oldName)];
+      if (lg?.u && !logoCache()[norm(newName)]?.u) { logoCache()[norm(newName)] = lg; saveLogos(); }
+      const pic = customImg('editora', oldName);
+      if (pic) {
+        if (!customImg('editora', newName) && !(await saveExtra('editora', newName, pic))) fail++;
+        await saveExtra('editora', oldName, '');
+      }
+    }
+    renameAnchor('#editoras', 'data-pub', pubGroup(newName).name, true);
+    render();
+    toast(fail ? `⚠️ ${fail} ${fail === 1 ? 'livro não foi atualizado' : 'livros não foram atualizados'}. Tente de novo.` : 'Editora salva ✔️', fail ? 6000 : 2500);
+    backToPubs();
+  } finally { btn.disabled = false; }
+});
+$('#shelf-pub-edit').onclick = () => navReplace('#editora-editar/' + encodeURIComponent(route().name));
 
 /* ---------- Detalhe do livro ---------- */
 function openBook(isbn) {
@@ -2015,7 +2091,7 @@ function openConfig() {
 
 
 /* ---------- Navegação ---------- */
-const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar', authors: 'Autores', authorEdit: 'Editar autor', publishers: 'Editoras' };
+const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar', authors: 'Autores', authorEdit: 'Editar autor', publishers: 'Editoras', pubEdit: 'Editar editora' };
 const isEdit = () => location.hash === '#editar';
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -2023,6 +2099,8 @@ function route() {
   if (m) return { view: 'shelf', kind: m[1], name: m[2] };
   const ae = h.match(/^autor-editar\/(.+)$/);
   if (ae) return { view: 'authorEdit', name: ae[1] };
+  const pe = h.match(/^editora-editar\/(.+)$/);
+  if (pe) return { view: 'pubEdit', name: pe[1] };
   if (h === 'autores') return { view: 'authors' };
   if (h === 'editoras') return { view: 'publishers' };
   if (h === 'editar') return { view: 'add', edit: true };
@@ -2038,7 +2116,7 @@ function show() {
   $('#view-add').classList.toggle('edit', !!r.edit);
   $('#btn-save').textContent = r.edit ? 'Salvar alterações' : 'Salvar na planilha';
   if (r.edit) { stopScan(); if ($('#form-book').classList.contains('hidden')) fillForm(state.current); }
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + ({ authors: 'authors', authorEdit: 'author-edit', publishers: 'publishers' }[r.view] || r.view)));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + ({ authors: 'authors', authorEdit: 'author-edit', publishers: 'publishers', pubEdit: 'pub-edit' }[r.view] || r.view)));
   document.querySelectorAll('nav.bottom [data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === r.view));
   $('#title').textContent = r.edit ? 'Editar' : TITLES[r.view] || '';
   $('#btn-back').classList.toggle('hidden', r.view === 'home');
@@ -2049,6 +2127,7 @@ function show() {
   if (r.view === 'authors') renderAuthors();
   if (r.view === 'publishers') renderPublishers();
   if (r.view === 'authorEdit') openAuthorEdit(r.name);
+  if (r.view === 'pubEdit') openPubEdit(r.name);
   if (r.shelf) setShelf(r.shelf);
   if (r.view === 'home') syncPager(false);
   if (r.view === 'add' && !r.edit && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
@@ -2074,7 +2153,7 @@ function parentOf(h) {
   if (h === '#inicio') return null;
   const k = kindOf(h);
   if (k === '#autor' || k === '#autor-editar') return '#autores';
-  if (k === '#editora') return '#editoras';
+  if (k === '#editora' || k === '#editora-editar') return '#editoras';
   if (k === '#genero' || h === '#editar') return DYN;   // filha da página de onde foi aberta
   return '#inicio';
 }
