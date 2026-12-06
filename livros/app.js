@@ -647,7 +647,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v52 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v53 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -2065,15 +2065,21 @@ async function markMine(b, estado) {
 }
 
 /* ---------- Empréstimos ---------- */
+let lending = false;
 async function lend(ev) {
   ev.preventDefault();
   const f = ev.target; const b = state.current;
+  if (lending) return;  // evita registrar duas vezes com toque duplo
+  const aberto = openLoan(b.isbn);
+  if (aberto) { toast(`Este livro já está emprestado a ${aberto.pessoa}`); return; }
+  lending = true; const sb = f.querySelector('[type=submit]'); if (sb) sb.disabled = true;
   const loan = { isbn: b.isbn, titulo: b.titulo, por: myName() };
   for (const el of f.elements) if (el.name) loan[el.name] = el.value.trim();
   try {
     state.emprestimos.push(await api('lend', { loan }));
     persist(); render(); closeBook(); toast('Empréstimo registrado ✔️');
   } catch (e) { toast('⚠️ ' + e.message); }
+  finally { lending = false; if (sb) sb.disabled = false; }
 }
 async function returnLoan(id) {
   try {
