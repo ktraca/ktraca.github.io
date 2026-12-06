@@ -472,7 +472,3 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 /* Registro recém-editado, ao voltar para a lista */
 @keyframes rec-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
 .rec-flash { animation: rec-flash 1.6s ease-out; }
-.pc-cv { position: relative; }
-.pc-box { position: absolute; left: 4px; top: 4px; display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px 1px 4px; border-radius: 99px;
-  background: var(--accent); color: var(--on-accent); font: 600 .6rem/1.4 var(--serif); }
-.pc-box svg { width: 10px; height: 10px; stroke-width: 2.2; }
