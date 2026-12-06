@@ -642,7 +642,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v48 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v49 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -995,9 +995,9 @@ function syncPager(smooth) {
   fitPager();
 }
 if (!SHELVES[homeShelf]) homeShelf = 'lendo';
-function groups(keyFn, withBoxes = false) {
+function groups(keyFn) {
   const m = new Map();
-  for (const b of state.livros) if (withBoxes || !isBox(b)) for (const name of keyFn(b)) {
+  for (const b of state.livros) if (!isBox(b)) for (const name of keyFn(b)) {
     const k = norm(name); if (!k) continue;
     if (!m.has(k)) m.set(k, { name, books: [] });
     m.get(k).books.push(b);
@@ -1006,19 +1006,7 @@ function groups(keyFn, withBoxes = false) {
 }
 const authorGroups = () => groups(authorsOf);
 const DONO_PADRAO = 'Marina';
-const publisherGroups = () => groups(b => b.editora && !/^n[ãa]o definid/i.test(String(b.editora).trim()) ? [String(b.editora).trim()] : [], true)
-  .sort((a, b) => pubUnits(b.books) - pubUnits(a.books) || a.name.localeCompare(b.name, 'pt-BR'));
-// Nas editoras, o box conta como box (um só), e não como livros.
-function pubParts(books) {
-  const boxes = new Set(); let livros = 0;
-  for (const b of books) { const bx = isBox(b) ? b : boxOf(b); if (bx) boxes.add(bx.isbn); else livros++; }
-  return { livros, boxes: boxes.size };
-}
-const pubUnits = books => { const p = pubParts(books); return p.livros + p.boxes; };
-function pubCountTxt(books) {
-  const { livros, boxes } = pubParts(books);
-  return [(livros || !boxes) && countTxt(livros), boxes && `${boxes} ${boxes === 1 ? 'box' : 'boxes'}`].filter(Boolean).join(' e ');
-}
+const publisherGroups = () => groups(b => b.editora && !/^n[ãa]o definid/i.test(String(b.editora).trim()) ? [String(b.editora).trim()] : []);
 const genreGroups = () => groups(b => b.genero ? [String(b.genero).trim()] : []);
 
 function renderHome() {
@@ -1076,7 +1064,7 @@ function circleAttrs(kind, name) {
 function personHtml(kind, g) {
   return `<a class="person" href="#${kind}/${encodeURIComponent(g.name)}">
     <div ${circleAttrs(kind, g.name)}>${circleInner(kind, g)}</div>
-    <span>${esc(g.name)}</span><small>${kind === 'editora' ? pubCountTxt(g.books) : `${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'}`}</small></a>`;
+    <span>${esc(g.name)}</span><small>${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'}</small></a>`;
 }
 
 function renderShelf() {
@@ -1085,7 +1073,7 @@ function renderShelf() {
   const g = ({ autor: authorGroups, editora: publisherGroups, genero: genreGroups }[kind]()).find(x => norm(x.name) === key) || { name: r.name, books: [] };
   $('#title').textContent = { autor: 'Autor', editora: 'Editora', genero: 'Gênero' }[kind];
   $('#shelf-name').textContent = g.name;
-  $('#shelf-count').textContent = `${kind === 'editora' ? pubCountTxt(g.books) : `${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'}`} no seu acervo`;
+  $('#shelf-count').textContent = `${g.books.length} ${g.books.length === 1 ? 'livro' : 'livros'} no seu acervo`;
   const old = $('#shelf-pic'), tmp = document.createElement('div');
   tmp.innerHTML = `<button type="button" id="shelf-pic" ${circleAttrs(kind, g.name).replace('class="circle', 'class="circle big')} aria-label="Trocar imagem">${circleInner(kind, g)}</button>`;
   const pic = tmp.firstElementChild; old.replaceWith(pic);
@@ -1100,7 +1088,7 @@ function renderShelf() {
     if (!bio) queueBio(g.name);
   }
   const books = [...g.books].sort((a, b) => String(a.ano || '9999').localeCompare(String(b.ano || '9999')) || a.titulo.localeCompare(b.titulo, 'pt-BR'));
-  $('#shelf-list').innerHTML = collapseWorks(books, kind === 'editora').map(b => bookCard(b)).join('') || '<p class="empty">Nenhum livro.</p>';
+  $('#shelf-list').innerHTML = collapseWorks(books).map(b => bookCard(b)).join('') || '<p class="empty">Nenhum livro.</p>';
   observePhotos();
 }
 
@@ -1643,17 +1631,15 @@ $('#author-cards').addEventListener('keydown', e => {
 
 /* ---------- Página de editoras (cards com logo e carrossel de capas) ---------- */
 function publisherCard(g) {
-  const books = collapseWorks([...g.books].sort((a, b) => String(a.titulo).localeCompare(String(b.titulo), 'pt-BR')), true);
+  const books = collapseWorks([...g.books].sort((a, b) => String(a.titulo).localeCompare(String(b.titulo), 'pt-BR')));
   const covers = books.map(b => {
-    if (isBox(b)) return `<div class="pc-cv" title="Box: ${esc(b.titulo)}">${coverHtml(b.capa ? b : boxItems(b).find(x => x.capa) || b)}<span class="pc-box"><svg><use href="#i-box"/></svg>Box</span></div>`;
     const first = isVol(b) ? (workVolumes(b).find(x => x.capa) || b) : b;
     return `<div class="pc-cv" title="${esc(isVol(b) ? b.obra : b.titulo)}">${coverHtml(first)}</div>`;
   }).join('');
-  const cnt = pubCountTxt(g.books);
-  return `<article class="pub-card" data-pub="${esc(g.name)}" tabindex="0" role="link" aria-label="${esc(g.name)}, ${cnt}">
+  return `<article class="pub-card" data-pub="${esc(g.name)}" tabindex="0" role="link" aria-label="${esc(g.name)}, ${countTxt(g.books.length)}">
     <div class="ac-head">
       <div ${circleAttrs('editora', g.name)}>${circleInner('editora', g)}</div>
-      <div class="ac-title"><h3>${esc(g.name)}</h3><span class="count-link">${cnt}</span></div>
+      <div class="ac-title"><h3>${esc(g.name)}</h3><span class="count-link">${countTxt(g.books.length)}</span></div>
     </div>
     <div class="pc-row">${covers}</div>
   </article>`;
