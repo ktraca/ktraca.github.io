@@ -91,6 +91,7 @@
         <div id="shelf-genres" class="chips"></div>
         <button type="button" id="shelf-edit" class="small"><svg><use href="#i-edit"/></svg> Editar autor</button>
       </div>
+      <button type="button" id="shelf-pub-edit" class="small hidden"><svg><use href="#i-edit"/></svg> Editar editora</button>
       <div id="shelf-list" class="grid"></div>
     </section>
 
@@ -134,6 +135,21 @@
         <div class="row">
           <button type="button" id="ae-cancel">Cancelar</button>
           <button type="submit" id="ae-save" class="primary grow">Salvar</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- EDITAR EDITORA -->
+    <section id="view-pub-edit" class="view">
+      <form id="form-pub" class="author-card editing" autocomplete="off">
+        <button type="button" id="pe-pic" class="circle big" aria-label="Trocar logo"></button>
+        <p class="muted small center">Toque no logo para trocar</p>
+        <label>Nome <input name="nome" required></label>
+        <a id="pe-count" class="count-link" href="#"></a>
+        <p id="pe-merge" class="muted small hidden"></p>
+        <div class="row">
+          <button type="button" id="pe-cancel">Cancelar</button>
+          <button type="submit" id="pe-save" class="primary grow">Salvar</button>
         </div>
       </form>
     </section>
@@ -344,7 +360,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v50</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v51</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->

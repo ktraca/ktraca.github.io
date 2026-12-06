@@ -442,6 +442,17 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .pc-cv { flex: none; width: 72px; aspect-ratio: 2/3; border-radius: 4px; overflow: hidden; background: var(--accent-2); scroll-snap-align: start; box-shadow: 0 1px 3px rgba(40,30,15,.2); }
 .pc-cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pc-cv .ph-cover { font-size: .62rem; padding: 5px; line-height: 1.1; }
+/* v51: lápis para editar a editora, no canto inferior direito (como no card de autor) */
+.pub-card { position: relative; padding-bottom: 18px; }
+.pub-card .ac-hint { display: block; text-align: center; padding-top: 10px; }
+.author-card.editing #pe-pic { align-self: center; margin: 0; }
+#pe-pic { overflow: visible; }
+#pe-pic::after { content: "✎"; position: absolute; right: 2px; bottom: 2px; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font: 600 .85rem var(--serif); background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow); }
+#pe-merge { margin: 8px 0 0; }
+#shelf-pub-edit { display: inline-flex; align-items: center; gap: 6px; margin: -6px 0 20px; }
+#shelf-pub-edit.hidden { display: none; }
+#shelf-pub-edit svg { width: 18px; height: 18px; }
 @media (max-width: 360px) { h1 { font-size: 1.6rem; } }
 
 /* Box (caixa com vários livros) */
