@@ -647,7 +647,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v51 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v52 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -940,6 +940,7 @@ let pendingVol = null;   // obra/volume a aplicar no próximo livro adicionado
 let serverHasObra = null;
 let serverHasCdd = null;
 let serverUser = null;
+// Empréstimos são da biblioteca toda (iguais para todos); "por" só diz quem registrou.
 const myLoan = l => !l.por || norm(l.por) === norm(myName());
 function showWho() {
   const nm = myName();
@@ -1021,7 +1022,7 @@ function renderHome() {
   const read = L.filter(readByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
   document.querySelectorAll('.seg [data-shelf]').forEach(t => {
     const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
-    const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read), emprestimos: state.emprestimos.filter(l => !l.data_devolucao && myLoan(l)) }[t.dataset.shelf].length;
+    const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read), emprestimos: state.emprestimos.filter(l => !l.data_devolucao) }[t.dataset.shelf].length;
     t.innerHTML = `<svg><use href="#${t.dataset.ic}"/></svg><span class="lbl">${sh}</span>`; t.title = `${sh}: ${n}`;
   });
   const lists = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read) };
@@ -1152,7 +1153,7 @@ function render() {
   if (selecting) markSelection();
 
   const showAll = $('#show-returned').checked;
-  const loans = state.emprestimos.filter(l => myLoan(l) && (showAll || !l.data_devolucao))
+  const loans = state.emprestimos.filter(l => showAll || !l.data_devolucao)
     .sort((a, b) => (b.data_emprestimo || '').localeCompare(a.data_emprestimo || ''));
   const byIsbn = isbn => state.livros.find(b => b.isbn === isbn) || {};
   $('#loan-list').innerHTML = loans.length ? '<div class="grid3">' + loans.map(l => {
@@ -1160,7 +1161,7 @@ function render() {
     return `<article class="bk loan" data-isbn="${esc(l.isbn)}" tabindex="0">
       <div class="cv">${coverHtml({ ...b, titulo: l.titulo })}</div>
       <div class="t">${esc(b.titulo || l.titulo)}</div>
-      <div class="a">Para ${esc(l.pessoa)}</div>
+      <div class="a">Para ${esc(l.pessoa)}${l.por && !myLoan(l) ? ' · por ' + esc(l.por) : ''}</div>
       <div class="e">Desde ${fmtDate(l.data_emprestimo)}</div>
       ${l.data_devolucao ? `<div class="y">Devolvido em ${fmtDate(l.data_devolucao)}</div>`
         : `<div class="y${isLate(l) ? ' late' : ''}">${l.devolver_ate ? (isLate(l) ? 'Atrasado · ' : 'Até ') + fmtDate(l.devolver_ate) : 'Sem prazo'}</div>

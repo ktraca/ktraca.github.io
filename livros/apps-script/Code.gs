@@ -7,7 +7,7 @@
 
 const TOKEN = 'TROQUE-POR-UMA-SENHA-LONGA';
 // Uma chave para cada pessoa. Com a chave pessoal, o app já sabe quem está usando
-// (leituras e empréstimos ficam no nome dela). A chave TOKEN acima continua valendo.
+// (as leituras ficam no nome dela; os empréstimos são da biblioteca toda e mostram quem emprestou). A chave TOKEN acima continua valendo.
 const USUARIOS = {
   'TROQUE-PELA-CHAVE-DO-ALFREDO': 'Alfredo',
   'TROQUE-PELA-CHAVE-DA-MARINA': 'Marina'
