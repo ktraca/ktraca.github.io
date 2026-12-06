@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Figtree:wght@500;600;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=50">
+  <link rel="stylesheet" href="style.css?v=54">
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="app.js?v=50" defer></script>
+  <script src="app.js?v=54" defer></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -69,7 +69,11 @@
         <div class="page" data-page="lidos"></div><div class="page" data-page="lendo"></div><div class="page" data-page="quero"></div>
         <div class="page" data-page="emprestimos">
           <label class="inline"><input type="checkbox" id="show-returned"> Mostrar devolvidos</label>
+          <h3 class="loan-h">Emprestamos a outras pessoas</h3>
           <div id="loan-list"></div>
+          <h3 class="loan-h">Pegamos emprestado</h3>
+          <div id="pego-list"></div>
+          <button type="button" id="btn-add-pego" class="see-all"><svg><use href="#i-lent"/></svg>Cadastrar livro pego emprestado</button>
         </div>
       </div>
       <a href="#autores" class="sec-head sec-link"><h2>Autores <svg><use href="#i-next"/></svg></h2><span class="muted"><span id="n-autores"></span> · ver todos</span></a>
@@ -289,9 +293,17 @@
         </div>
         <label>Sinopse <textarea name="sinopse" rows="4"></textarea></label>
         <h4 class="fs">No acervo</h4>
+        <label class="inline"><input type="checkbox" id="f-ispego"> Pegamos emprestado (o livro é de outra pessoa)</label>
+        <div id="pego-fields" class="hidden">
+          <label>Quem pegou
+            <select id="f-pegopor"><option>Alfredo</option><option>Marina</option></select>
+          </label>
+          <p class="muted small">Livros pegos emprestados não entram no catálogo, nos autores nem nas editoras. Eles aparecem só em Emprestados.</p>
+        </div>
+        <input type="hidden" name="pego_por">
         <div class="row">
-          <label class="grow">Dono <input name="dono" list="dl-dono"></label>
-          <label class="w5">Exemplares <input name="exemplares" type="number" min="1" inputmode="numeric" placeholder="1"></label>
+          <label class="grow"><span id="f-dono-lbl">Dono</span> <input name="dono" list="dl-dono"></label>
+          <label class="w5" id="f-exemplares">Exemplares <input name="exemplares" type="number" min="1" inputmode="numeric" placeholder="1"></label>
         </div>
         <label>Onde está (estante, caixa…) <input name="localizacao" list="dl-local"></label>
         <label class="inline"><input type="checkbox" id="f-isvol"> Faz parte de uma obra em volumes</label>
@@ -314,8 +326,8 @@
           <p id="box-hint" class="muted small"></p>
         </div>
         <input type="hidden" name="box">
-        <h4 class="fs">Leituras</h4>
-        <fieldset class="readers">
+        <h4 class="fs" id="readers-h">Leituras</h4>
+        <fieldset class="readers" id="readers-fs">
           <div id="readers"></div>
           <div class="row">
             <button type="button" id="btn-i-reading" class="small"><svg><use href="#i-reading"/></svg>Estou lendo</button>
@@ -360,7 +372,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v53</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v54</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
