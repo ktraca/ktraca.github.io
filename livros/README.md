@@ -53,9 +53,24 @@ o app abre essa busca sozinho.
 > A coluna `cdd` é nova (v46): atualize o script da planilha (Implantar > Gerenciar implantações > Editar > Nova versão).
 > Enquanto não atualizar, o CDD é guardado nas Notas.
 
+## Box (caixa com vários livros)
+
+No cadastro, marque **Box** (logo abaixo de "Faz parte de uma obra em volumes"):
+1. Primeiro escaneie o ISBN da caixa e escolha **O próprio box**. Coloque o nome, a foto e a quantidade de livros.
+2. Ao salvar, o app fica pronto para cadastrar os livros do box: cada livro escaneado já entra nele
+   (o aviso no topo mostra quantos faltam). Também dá para abrir o box e tocar em "Adicionar livro ao box".
+3. Se a coleção também for em volumes, marque as duas opções em cada livro: volumes e Box.
+
+No catálogo o box aparece como um card só, com as capas dos livros dentro. Buscando por texto, os livros aparecem um a um.
+Na planilha, a coluna `box` do próprio box tem o ISBN dele mesmo (e `volumes` guarda a quantidade);
+nos livros do box, `box` tem o ISBN do box.
+
+> A coluna `box` é nova (v47): no script da planilha, acrescente `, 'box'` no fim da lista `COLS_LIVROS`
+> e publique (Implantar > Gerenciar implantações > Editar > Nova versão).
+
 ## Colunas da planilha
 
 **Livros:** isbn, titulo, subtitulo, autores, editora, ano, paginas, assuntos, sinopse, capa,
-fonte, localizacao, notas, cadastrado_em, dono, genero, leituras, obra, volume, volumes, exemplares, cdd
+fonte, localizacao, notas, cadastrado_em, dono, genero, leituras, obra, volume, volumes, exemplares, cdd, box
 
 **Empréstimos:** id, isbn, titulo, pessoa, contato, data_emprestimo, devolver_ate, data_devolucao, notas
