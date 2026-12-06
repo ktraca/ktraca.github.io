@@ -2,7 +2,22 @@
 
 /* ---------- Estado e utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
-const state = { livros: [], emprestimos: [], current: null };
+const state = { livros: [], pegos: [], emprestimos: [], current: null };
+/* Livros que pegamos emprestado de outra pessoa: coluna pego_por = "Marina" ou "Marina; devolvido AAAA-MM-DD".
+   Ficam em state.pegos, fora do catálogo, das contagens, dos autores e das editoras. */
+const isPego = b => !!String(b?.pego_por || '').trim();
+const pegoQuem = b => String(b.pego_por || '').split(';')[0].trim();
+const pegoDevolvido = b => (String(b.pego_por || '').match(/devolvido\s+(\d{4}-\d{2}-\d{2})/) || [])[1] || '';
+function splitPegos() {
+  const all = [...state.livros, ...(state.pegos || [])];
+  state.livros = all.filter(b => !isPego(b)); state.pegos = all.filter(isPego);
+}
+const findBook = isbn => state.livros.find(b => b.isbn === isbn) || state.pegos.find(b => b.isbn === isbn);
+function putBook(saved) {
+  state.livros = state.livros.filter(b => b.isbn !== saved.isbn);
+  state.pegos = state.pegos.filter(b => b.isbn !== saved.isbn);
+  (isPego(saved) ? state.pegos : state.livros).push(saved);
+}
 const cfg = () => JSON.parse(localStorage.getItem('livros.cfg') || '{}');
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); // data local
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -50,12 +65,14 @@ async function api(action, payload = {}) {
 
 async function loadAll() {
   const cached = localStorage.getItem('livros.cache');
-  if (cached) Object.assign(state, JSON.parse(cached));
+  if (cached) { Object.assign(state, JSON.parse(cached)); state.pegos = []; splitPegos(); }
   render();
   if (!cfg().url) return;
   try {
     const data = await api('list');
-    state.livros = data.livros; state.emprestimos = data.emprestimos;
+    state.livros = data.livros; state.pegos = []; state.emprestimos = data.emprestimos;
+    if (data.livros.length) serverHasPego = 'pego_por' in data.livros[0];
+    splitPegos();
     if (data.livros.length) { serverHasObra = 'obra' in data.livros[0] && 'exemplares' in data.livros[0]; serverHasCdd = 'cdd' in data.livros[0]; serverHasBox = 'box' in data.livros[0]; }
     if (data.usuario && data.usuario !== cfg().nome) localStorage.setItem('livros.cfg', JSON.stringify({ ...cfg(), nome: data.usuario }));
     serverUser = data.usuario || '';
@@ -63,7 +80,7 @@ async function loadAll() {
     syncImages(data.imagens);
     if (data.livros.length && !('leituras' in data.livros[0]))
       toast('⚠️ Atualize o script da planilha para salvar dono, gênero e leituras.', 6000);
-    localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
+    persist();
     render();
   } catch (e) { toast('⚠️ ' + e.message); }
 }
@@ -393,7 +410,10 @@ function fillForm(book) {
   for (const el of f.elements) if (el.name) el.value = fixCaps(el.name, String(book[el.name] ?? ''));
   f.elements.cdd.value = cddOf(book);
   $('#f-isbn-lbl').textContent = !book.isbn || hasIsbn(book) ? 'ISBN' : 'Sem ISBN (código interno)';
-  if (!book.dono && !state.livros.some(b => b.isbn === book.isbn)) f.elements.dono.value = DONO_PADRAO;
+  const isNew = !findBook(book.isbn);
+  if (isNew && pendingPego && !isPego(book)) f.elements.pego_por.value = myName();
+  setPegoFields(f.elements.pego_por.value);
+  if (!book.dono && isNew && !isPego({ pego_por: f.elements.pego_por.value })) f.elements.dono.value = DONO_PADRAO;
   if (pendingVol && !book.obra && !state.livros.some(b => b.isbn === book.isbn))
     for (const k of ['obra', 'volume', 'volumes']) f.elements[k].value = pendingVol[k];
   $('#f-isvol').checked = !!f.elements.obra.value.trim();
@@ -438,6 +458,12 @@ async function handleIsbn(raw) {
   if (!isbn) { toast('ISBN inválido: ' + raw); return; }
   await stopScan();
   $('#isbn-input').value = isbn;
+  const pego = state.pegos.find(b => b.isbn === isbn);
+  if (pego) {
+    fillForm(pego);
+    $('#lookup-status').textContent = `Este livro já está cadastrado como pego emprestado de ${pego.dono || 'outra pessoa'}. Você pode editar os dados.`;
+    return;
+  }
   const existing = state.livros.find(b => b.isbn === isbn);
   if (existing) {
     askCopy(existing); return;
@@ -647,7 +673,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v53 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v54 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -808,7 +834,7 @@ function uploadCover(file) {
       const { url } = await api('uploadCover', { isbn, dataUrl });
       f.elements.capa.value = url;
       // Livro já cadastrado: grava a capa na planilha na hora.
-      const existing = state.livros.find(b => b.isbn === isbn);
+      const existing = findBook(isbn);
       if (existing) {
         const saved = await api('saveBook', { book: { ...existing, capa: url } });
         Object.assign(existing, saved); persist(); render();
@@ -825,7 +851,20 @@ async function saveBook(ev) {
   const f = ev.target; const book = {};
   const btn = f.querySelector('[type=submit]'); btn.disabled = true;
   if (coverUpload) { $('#lookup-status').textContent = 'Aguardando o envio da foto…'; await coverUpload; }
-  f.elements.leituras.value = formatReaders(readersFromForm());
+  f.elements.pego_por.value = $('#f-ispego').checked ? $('#f-pegopor').value : '';
+  const pegoNovo = !!f.elements.pego_por.value;
+  if (pegoNovo && serverHasPego === false) {
+    toast('⚠️ Antes, atualize o script da planilha: acrescente , \'pego_por\' no fim da lista COLS_LIVROS e publique uma nova versão.', 9000);
+    btn.disabled = false; return;
+  }
+  if (pegoNovo && state.livros.some(b => b.isbn === f.elements.isbn.value) && !(isEdit() && state.current?.isbn === f.elements.isbn.value)) {
+    toast('⚠️ Este ISBN já é de um livro do acervo. Não dá para cadastrar o mesmo ISBN como pego emprestado.', 6000);
+    btn.disabled = false; return;
+  }
+  // Mantém a data de devolução quando edita um livro pego que já foi devolvido.
+  if (pegoNovo && isEdit() && state.current && pegoDevolvido(state.current) && pegoQuem(state.current) === f.elements.pego_por.value)
+    f.elements.pego_por.value = state.current.pego_por;
+  if (!pegoNovo) f.elements.leituras.value = formatReaders(readersFromForm());
   if (!$('#f-isvol').checked) for (const k of ['obra', 'volume', 'volumes']) f.elements[k].value = '';
   for (const el of f.elements) if (el.name) book[el.name] = fixCaps(el.name, el.value.trim());
   book.cdd = cleanCdd(book.cdd);
@@ -836,13 +875,12 @@ async function saveBook(ev) {
   if (serverHasCdd === false && book.cdd && !CDD_NOTE.test(book.notas)) book.notas = [book.notas, 'CDD ' + book.cdd].filter(Boolean).join(' · ');
   try {
     const saved = await api('saveBook', { book });
-    const i = state.livros.findIndex(b => b.isbn === saved.isbn);
-    if (i >= 0) state.livros[i] = saved; else state.livros.push(saved);
-    persist(); render(); pendingVol = null;
+    putBook(saved);
+    persist(); render(); pendingVol = null; pendingPego = false;
     const newBox = boxSelf && !isEdit();
     if (newBox) pendingBox = saved.isbn;
     const warn = (book.obra || +book.exemplares > 1) && serverHasObra === false ? 'obra e volume' : book.box && serverHasBox === false ? 'o box' : '';
-    toast(warn ? `⚠️ Salvo, mas atualize o script da planilha para guardar ${warn}.` : newBox ? 'Box salvo ✔️ Agora escaneie os livros dele.' : 'Livro salvo na planilha ✔️', warn ? 6000 : 2500);
+    toast(warn ? `⚠️ Salvo, mas atualize o script da planilha para guardar ${warn}.` : newBox ? 'Box salvo ✔️ Agora escaneie os livros dele.' : isPego(saved) && !isEdit() ? 'Livro pego emprestado salvo ✔️ Ele aparece em Emprestados.' : 'Livro salvo na planilha ✔️', warn ? 6000 : 2500);
     if (isEdit()) { state.current = saved; setTimeout(() => leaveEdit(saved.isbn), 700); } else resetAdd();
   } catch (e) { toast('⚠️ ' + e.message); } finally { btn.disabled = false; }
 }
@@ -853,7 +891,7 @@ function resetAdd() {
   $('#form-old').reset(); $('#old-results').innerHTML = ''; $('#old-box').open = false;
   showBoxBanner();
 }
-const persist = () => localStorage.setItem('livros.cache', JSON.stringify({ livros: state.livros, emprestimos: state.emprestimos }));
+const persist = () => localStorage.setItem('livros.cache', JSON.stringify({ livros: [...state.livros, ...state.pegos], emprestimos: state.emprestimos }));
 
 /* ---------- Renderização ---------- */
 const openLoan = isbn => state.emprestimos.find(l => l.isbn === isbn && !l.data_devolucao);
@@ -936,6 +974,8 @@ const boxTotal = bx => Math.max(parseInt(bx.volumes, 10) || 0, boxItems(bx).leng
 let pendingBox = null;   // ISBN do box em que os próximos livros adicionados vão entrar
 let boxCtx = null;
 let serverHasBox = null;
+let serverHasPego = null;
+let pendingPego = false;   // o próximo livro adicionado é um livro pego emprestado
 let pendingVol = null;   // obra/volume a aplicar no próximo livro adicionado
 let serverHasObra = null;
 let serverHasCdd = null;
@@ -1022,7 +1062,7 @@ function renderHome() {
   const read = L.filter(readByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
   document.querySelectorAll('.seg [data-shelf]').forEach(t => {
     const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
-    const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read), emprestimos: state.emprestimos.filter(l => !l.data_devolucao) }[t.dataset.shelf].length;
+    const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read), emprestimos: [...state.emprestimos.filter(l => !l.data_devolucao), ...state.pegos.filter(b => !pegoDevolvido(b))] }[t.dataset.shelf].length;
     t.innerHTML = `<svg><use href="#${t.dataset.ic}"/></svg><span class="lbl">${sh}</span>`; t.title = `${sh}: ${n}`;
   });
   const lists = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read) };
@@ -1167,7 +1207,17 @@ function render() {
         : `<div class="y${isLate(l) ? ' late' : ''}">${l.devolver_ate ? (isLate(l) ? 'Atrasado · ' : 'Até ') + fmtDate(l.devolver_ate) : 'Sem prazo'}</div>
            <button type="button" class="ret" data-return="${esc(l.id)}">Marcar devolução</button>`}
     </article>`;
-  }).join('') + '</div>' : '<p class="empty">Nenhum livro emprestado.</p>';
+  }).join('') + '</div>' : '<p class="empty">Nenhum livro emprestado a outras pessoas.</p>';
+  const pegos = state.pegos.filter(b => showAll || !pegoDevolvido(b))
+    .sort((a, b) => !!pegoDevolvido(a) - !!pegoDevolvido(b) || (b.cadastrado_em || '').localeCompare(a.cadastrado_em || ''));
+  $('#pego-list').innerHTML = pegos.length ? '<div class="grid3">' + pegos.map(b => `<article class="bk loan" data-isbn="${esc(b.isbn)}" tabindex="0">
+      <div class="cv">${coverHtml(b)}</div>
+      <div class="t">${esc(b.titulo)}</div>
+      <div class="a">De ${esc(b.dono || '?')}</div>
+      <div class="e">Com ${esc(pegoQuem(b))}${b.cadastrado_em ? ' · desde ' + fmtDate(b.cadastrado_em) : ''}</div>
+      ${pegoDevolvido(b) ? `<div class="y">Devolvido em ${fmtDate(pegoDevolvido(b))}</div>`
+        : `<button type="button" class="ret" data-devolver="${esc(b.isbn)}">Devolvi ao dono</button>`}
+    </article>`).join('') + '</div>' : '<p class="empty">Nenhum livro pego emprestado.</p>';
   renderHome();
   renderShelf();
   renderAuthors();
@@ -1852,7 +1902,7 @@ $('#shelf-pub-edit').onclick = () => navReplace('#editora-editar/' + encodeURICo
 
 /* ---------- Detalhe do livro ---------- */
 function openBook(isbn) {
-  const b = state.livros.find(x => x.isbn === isbn); if (!b) return;
+  const b = findBook(isbn); if (!b) return;
   if (isBox(b)) { openBox(b); return; }
   bookEntry(isbn);
   const same = state.current === b && $('#dlg-book').open;
@@ -1873,7 +1923,7 @@ function openBook(isbn) {
   const details = [
     b.subtitulo && `<p><b>${esc(b.subtitulo)}</b></p>`,
     b.sinopse ? `<p class="sinopse">${esc(b.sinopse)}</p>` : '<p class="muted"><i>Este livro ainda não tem sinopse.</i></p>',
-    `<p class="muted small">${[b.paginas && b.paginas + ' páginas', b.genero && 'Gênero: ' + b.genero, cddOf(b) && 'CDD: ' + cddOf(b), b.localizacao && 'Onde está: ' + b.localizacao, b.dono && 'Dono: ' + b.dono, +b.exemplares > 1 && b.exemplares + ' exemplares'].filter(Boolean).map(esc).join('<br>')}</p>`,
+    `<p class="muted small">${[b.paginas && b.paginas + ' páginas', b.genero && 'Gênero: ' + b.genero, cddOf(b) && 'CDD: ' + cddOf(b), b.localizacao && 'Onde está: ' + b.localizacao, b.dono && (isPego(b) ? 'De: ' : 'Dono: ') + b.dono, +b.exemplares > 1 && b.exemplares + ' exemplares'].filter(Boolean).map(esc).join('<br>')}</p>`,
     others.length && `<p class="muted small">Também leram: ${others.map(r => esc(r.nome) + (r.lendo ? ' (lendo)' : r.quero ? ' (quer ler)' : r.data ? ' (' + fmtDate(r.data) + ')' : '')).join(', ')}</p>`,
     hist.length && `<p class="muted small">Empréstimos: ${hist.map(h => esc(h.pessoa) + ' (' + fmtDate(h.data_emprestimo) + ')').join(', ')}</p>`
   ].filter(Boolean).join('');
@@ -1894,9 +1944,18 @@ function openBook(isbn) {
   $('#loan-info').innerHTML = l ? `<div class="card"><p><b>Emprestado a ${esc(l.pessoa)}</b>${l.por && !myLoan(l) ? ' por ' + esc(l.por) : ''}${l.contato ? ' · ' + esc(l.contato) : ''}</p>
     <p class="muted">Desde ${fmtDate(l.data_emprestimo)}${l.devolver_ate ? ' · devolver até ' + fmtDate(l.devolver_ate) : ''}${isLate(l) ? ' · <b class="danger">atrasado</b>' : ''}</p>
     <button type="button" class="primary" data-return="${esc(l.id)}">Marcar devolução</button></div>` : '';
+  if (isPego(b)) {
+    // Livro de outra pessoa: sem botões de leitura nem de emprestar.
+    $('#dlg-book-body .acts').remove();
+    const dv = pegoDevolvido(b);
+    $('#loan-info').innerHTML = `<div class="card"><p><b>Pego emprestado de ${esc(b.dono || '?')}</b> · com ${esc(pegoQuem(b))}</p>
+      <p class="muted">${b.cadastrado_em ? 'Desde ' + fmtDate(b.cadastrado_em) : ''}${dv ? ' · devolvido em ' + fmtDate(dv) : ''}</p>
+      ${dv ? '' : `<button type="button" class="primary" data-devolver="${esc(b.isbn)}">Devolvi ao dono</button>`}</div>`;
+  }
   const fl = $('#form-lend'); fl.reset(); fl.elements.data_emprestimo.value = today();
-  fl.classList.toggle('hidden', !!l);
-  if (!same) $('#lend-panel').classList.add('hidden');
+  fl.classList.toggle('hidden', !!l || isPego(b));
+  if (isPego(b)) $('#lend-panel').classList.remove('hidden');
+  else if (!same) $('#lend-panel').classList.add('hidden');
   if (!$('#dlg-book').open) { $('#dlg-book').showModal(); $('#dlg-book').scrollTop = 0; }
   centerVolDot();
 }
@@ -2089,6 +2148,17 @@ async function returnLoan(id) {
   } catch (e) { toast('⚠️ ' + e.message); }
 }
 
+async function devolverPego(isbn) {
+  const b = state.pegos.find(x => x.isbn === isbn); if (!b || pegoDevolvido(b)) return;
+  if (!confirm(`Marcar "${b.titulo}" como devolvido a ${b.dono || 'o dono'}?`)) return;
+  try {
+    const saved = await api('saveBook', { book: { ...b, pego_por: `${pegoQuem(b)}; devolvido ${today()}` } });
+    putBook(saved); persist(); render();
+    if ($('#dlg-book').open) openBook(isbn);
+    toast('Devolução registrada ✔️');
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+
 /* ---------- Configuração ---------- */
 function openConfig() {
   const f = $('#form-config'); const c = cfg();
@@ -2128,7 +2198,7 @@ function show() {
   $('#title').textContent = r.edit ? 'Editar' : TITLES[r.view] || '';
   $('#btn-back').classList.toggle('hidden', r.view === 'home');
   for (const d of ['#dlg-menu', '#dlg-book']) if ($(d).open) $(d).close();
-  if (r.view !== 'add') { stopScan(); editing = false; pendingVol = null; pendingBox = null; }
+  if (r.view !== 'add') { stopScan(); editing = false; pendingVol = null; pendingBox = null; pendingPego = false; }
   showBoxBanner();
   if (r.view === 'shelf') renderShelf();
   if (r.view === 'authors') renderAuthors();
@@ -2219,7 +2289,7 @@ let restoringBook = false;
 function renderTop() {
   const ch = curChain(), top = ch[ch.length - 1];
   show();
-  if (top.b && state.livros.some(x => x.isbn === top.b)) {
+  if (top.b && findBook(top.b)) {
     restoringBook = true;
     try { openBook(top.b); } finally { restoringBook = false; }
   }
@@ -2396,6 +2466,7 @@ $('#dlg-book').addEventListener('click', e => {
     if (!p.classList.contains('hidden')) setTimeout(() => { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); const i = $('#form-lend').elements.pessoa; if (!$('#form-lend').classList.contains('hidden')) i.focus({ preventScroll: true }); }, 50);
   }
   const r = e.target.closest('[data-return]'); if (r) returnLoan(r.dataset.return).then(() => openBook(state.current.isbn));
+  const dv = e.target.closest('[data-devolver]'); if (dv) devolverPego(dv.dataset.devolver);
 });
 $('#btn-scan').onclick = startScan;
 $('#cam-idle').onclick = startScan;
@@ -2437,6 +2508,28 @@ $('#f-boxrole').onchange = () => {
 };
 $('#box-banner').onclick = e => { if (e.target.closest('[data-boxstop]')) { pendingBox = null; showBoxBanner(); } };
 $('#btn-cancel').onclick = () => isEdit() ? goUp() : resetAdd();
+function setPegoFields(val) {
+  const on = !!String(val || '').trim();
+  $('#f-ispego').checked = on;
+  $('#pego-fields').classList.toggle('hidden', !on);
+  if (on) {
+    const quem = pegoQuem({ pego_por: val }), sel = $('#f-pegopor');
+    if (quem && ![...sel.options].some(o => o.value === quem)) sel.add(new Option(quem));
+    sel.value = quem || myName();
+  }
+  $('#f-dono-lbl').textContent = on ? 'Dono (de quem pegamos)' : 'Dono';
+  for (const id of ['#f-exemplares', '#readers-h', '#readers-fs']) $(id).classList.toggle('hidden', on);
+}
+$('#f-ispego').onchange = e => {
+  const f = $('#form-book'), on = e.target.checked;
+  if (on && !$('#f-pegopor').value) $('#f-pegopor').value = myName();
+  setPegoFields(on ? $('#f-pegopor').value || myName() : '');
+  if (on && !findBook(f.elements.isbn.value) && norm(f.elements.dono.value) === norm(DONO_PADRAO)) f.elements.dono.value = '';
+  if (!on && !f.elements.dono.value && !findBook(f.elements.isbn.value)) f.elements.dono.value = DONO_PADRAO;
+  if (on) f.elements.dono.focus();
+};
+$('#pego-list').onclick = e => { const i = e.target.closest('[data-devolver]')?.dataset.devolver; if (i) { e.stopPropagation(); devolverPego(i); } };
+$('#btn-add-pego').onclick = () => { pendingPego = true; go('#adicionar'); pendingPego = true; toast('Escaneie ou digite o ISBN do livro pego emprestado.'); };
 $('#search').oninput = render;
 const saveFilters = () => {
   const fs = filterState();

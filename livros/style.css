@@ -483,3 +483,7 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 /* Registro recém-editado, ao voltar para a lista */
 @keyframes rec-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
 .rec-flash { animation: rec-flash 1.6s ease-out; }
+.page .loan-h { margin: 14px 0 8px; font-size: 1rem; color: var(--muted); font-weight: 600; }
+.page .loan-h:first-of-type { margin-top: 4px; }
+#btn-add-pego { display: flex; width: fit-content; align-items: center; justify-content: center; gap: 6px; }
+#btn-add-pego svg { width: 18px; height: 18px; }

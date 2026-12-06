@@ -68,9 +68,22 @@ nos livros do box, `box` tem o ISBN do box.
 > A coluna `box` é nova (v47): no script da planilha, acrescente `, 'box'` no fim da lista `COLS_LIVROS`
 > e publique (Implantar > Gerenciar implantações > Editar > Nova versão).
 
+## Livros pegos emprestados
+
+Para um livro que o Alfredo ou a Marina pegou emprestado de outra pessoa, toque em **Cadastrar livro pego emprestado**
+(Início › Emprestados) ou marque **Pegamos emprestado** no cadastro. Informe o dono (de quem pegamos) e quem pegou.
+Esses livros não entram no catálogo, nas contagens, nos autores nem nas editoras: aparecem só em Emprestados,
+na parte "Pegamos emprestado". Quando devolver, toque em **Devolvi ao dono** (com "Mostrar devolvidos" eles continuam visíveis).
+
+Na planilha ficam na aba Livros: `dono` é o dono do livro e `pego_por` diz quem pegou
+(`Marina`, ou `Marina; devolvido AAAA-MM-DD` depois da devolução).
+
+> A coluna `pego_por` é nova (v54): no script da planilha, acrescente `, 'pego_por'` no fim da lista `COLS_LIVROS`
+> e publique (Implantar > Gerenciar implantações > Editar > Nova versão).
+
 ## Colunas da planilha
 
 **Livros:** isbn, titulo, subtitulo, autores, editora, ano, paginas, assuntos, sinopse, capa,
-fonte, localizacao, notas, cadastrado_em, dono, genero, leituras, obra, volume, volumes, exemplares, cdd, box
+fonte, localizacao, notas, cadastrado_em, dono, genero, leituras, obra, volume, volumes, exemplares, cdd, box, pego_por
 
 **Empréstimos:** id, isbn, titulo, pessoa, contato, data_emprestimo, devolver_ate, data_devolucao, notas
