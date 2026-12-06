@@ -642,7 +642,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v47 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v48 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -838,7 +838,7 @@ async function saveBook(ev) {
     if (newBox) pendingBox = saved.isbn;
     const warn = (book.obra || +book.exemplares > 1) && serverHasObra === false ? 'obra e volume' : book.box && serverHasBox === false ? 'o box' : '';
     toast(warn ? `⚠️ Salvo, mas atualize o script da planilha para guardar ${warn}.` : newBox ? 'Box salvo ✔️ Agora escaneie os livros dele.' : 'Livro salvo na planilha ✔️', warn ? 6000 : 2500);
-    if (isEdit()) { state.current = saved; setTimeout(() => go('#catalogo'), 700); } else resetAdd();
+    if (isEdit()) { state.current = saved; setTimeout(() => leaveEdit(saved.isbn), 700); } else resetAdd();
   } catch (e) { toast('⚠️ ' + e.message); } finally { btn.disabled = false; }
 }
 function resetAdd() {
@@ -1662,25 +1662,9 @@ const openPub = c => go('#editora/' + encodeURIComponent(c.dataset.pub));
 $('#pub-cards').addEventListener('click', e => { const c = e.target.closest('[data-pub]'); if (c) openPub(c); });
 $('#pub-cards').addEventListener('keydown', e => { const c = e.target.closest('[data-pub]'); if (c && e.key === 'Enter') openPub(c); });
 
-/* Voltar das páginas de autor sempre leva à lista de autores. */
-const isAuthorRoute = r => r.view === 'authorEdit' || (r.view === 'shelf' && r.kind === 'autor');
-let authorDepth = 0, prevRoute = null, replacingAuthor = false;
-function trackAuthorHistory(r) {
-  if (!isAuthorRoute(r)) { authorDepth = 0; prevRoute = r; return; }
-  const st = history.state;
-  if (replacingAuthor) { replacingAuthor = false; history.replaceState({ ad: authorDepth }, ''); }
-  else if (st && st.ad) authorDepth = st.ad;
-  else if (prevRoute && isAuthorRoute(prevRoute)) { authorDepth += 1; history.replaceState({ ad: authorDepth }, ''); }
-  else if (prevRoute && prevRoute.view === 'authors') { authorDepth = 1; history.replaceState({ ad: 1 }, ''); }
-  else {
-    // Veio do Início, de um livro ou abriu direto: põe a lista de autores logo antes no histórico.
-    const cur = location.hash;
-    history.replaceState(null, '', '#autores'); history.pushState({ ad: 1 }, '', cur); authorDepth = 1;
-  }
-  prevRoute = r;
-}
-const backToAuthors = () => authorDepth > 0 ? history.go(-authorDepth) : go('#autores');
-const replaceAuthorRoute = hash => { replacingAuthor = true; location.replace(hash); };
+/* Voltar das páginas de autor leva à lista de autores (a hierarquia está em Navegação). */
+const backToAuthors = () => nav('#autores');
+const replaceAuthorRoute = hash => navReplace(hash);
 
 /* Editar autor */
 let aeName = '';
@@ -1773,6 +1757,7 @@ $('#form-author').addEventListener('submit', async ev => {
     }
     const okB = (bioVal || customImg('autor-bio', newName)) ? await saveExtra('autor-bio', newName, bioVal) : true;
     const okG = (genVal || customImg('autor-generos', newName)) ? await saveExtra('autor-generos', newName, genVal) : true;
+    if (newName !== oldName) renameAnchor('#autores', 'data-author', newName);
     render();
     toast(fail ? `⚠️ ${fail} ${fail === 1 ? 'livro não foi atualizado' : 'livros não foram atualizados'}. Tente de novo.`
       : okB && okG ? 'Autor salvo ✔️'
@@ -1787,6 +1772,7 @@ $('#shelf-edit').onclick = () => replaceAuthorRoute('#autor-editar/' + encodeURI
 function openBook(isbn) {
   const b = state.livros.find(x => x.isbn === isbn); if (!b) return;
   if (isBox(b)) { openBox(b); return; }
+  bookEntry(isbn);
   const same = state.current === b && $('#dlg-book').open;
   state.current = b;
   volCtx = isVol(b) ? { obra: b.obra, key: workKey(b), total: workTotal(b), n: volNum(b) || 1 } : null;
@@ -1835,6 +1821,7 @@ function openBook(isbn) {
 
 // Janela do box: capa, dados e as capas dos livros que já estão cadastrados nele.
 function openBox(b) {
+  bookEntry(b.isbn);
   state.current = b; volCtx = null; boxCtx = null;
   $('#btn-edit').classList.remove('hidden'); $('#btn-delete').classList.remove('hidden');
   $('#lend-panel').classList.add('hidden'); $('#loan-info').innerHTML = '';
@@ -2003,7 +1990,7 @@ async function lend(ev) {
   for (const el of f.elements) if (el.name) loan[el.name] = el.value.trim();
   try {
     state.emprestimos.push(await api('lend', { loan }));
-    persist(); render(); $('#dlg-book').close(); toast('Empréstimo registrado ✔️');
+    persist(); render(); closeBook(); toast('Empréstimo registrado ✔️');
   } catch (e) { toast('⚠️ ' + e.message); }
 }
 async function returnLoan(id) {
@@ -2040,13 +2027,12 @@ function route() {
 let editing = false;
 function show() {
   const r = route();
-  if (r.edit && !state.current) { location.replace('#catalogo'); return; }
+  if (r.edit && !state.current) { navReplace('#catalogo'); return; }
   const wasEdit = $('#view-add').classList.contains('edit');
   if (wasEdit && !r.edit) resetAdd();
   $('#view-add').classList.toggle('edit', !!r.edit);
   $('#btn-save').textContent = r.edit ? 'Salvar alterações' : 'Salvar na planilha';
   if (r.edit) { stopScan(); if ($('#form-book').classList.contains('hidden')) fillForm(state.current); }
-  trackAuthorHistory(r);
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + ({ authors: 'authors', authorEdit: 'author-edit', publishers: 'publishers' }[r.view] || r.view)));
   document.querySelectorAll('nav.bottom [data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === r.view));
   $('#title').textContent = r.edit ? 'Editar' : TITLES[r.view] || '';
@@ -2062,9 +2048,8 @@ function show() {
   if (r.view === 'home') syncPager(false);
   if (r.view === 'add' && !r.edit && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
   editing = false;
-  window.scrollTo(0, 0);
+  restoreScroll(location.hash);
 }
-window.addEventListener('hashchange', show);
 { let sx = 0, sy = 0;
   const body = $('#dlg-book-body');
   body.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
@@ -2074,10 +2059,154 @@ window.addEventListener('hashchange', show);
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (volCtx ? stepVolume : stepBox)(dx < 0 ? 1 : -1);
   }, { passive: true });
 }
-const go = hash => { if (location.hash === hash) show(); else location.hash = hash; };
+/* Histórico em hierarquia: a pilha do navegador guarda só o caminho até a página atual
+   (ex.: Início > Autores > Autor > livro aberto). Voltar/avançar — inclusive o botão voltar
+   do celular — anda por esse caminho, e não por todas as páginas abertas antes. */
+const DYN = 'dyn';
+const normHash = h => (!h || h === '#') ? '#inicio' : h;
+const kindOf = h => h.replace(/\/.*$/, '');
+function parentOf(h) {
+  if (h === '#inicio') return null;
+  const k = kindOf(h);
+  if (k === '#autor' || k === '#autor-editar') return '#autores';
+  if (k === '#editora') return '#editoras';
+  if (k === '#genero' || h === '#editar') return DYN;   // filha da página de onde foi aberta
+  return '#inicio';
+}
+const sameEntry = (a, b) => a.h === b.h && (a.b || '') === (b.b || '');
+const curChain = () => history.state?.nav ? history.state.chain : [{ h: normHash(location.hash) }];
+function chainFor(h, cur) {
+  const i = cur.findIndex(e => e.h === h && !e.b);
+  if (i >= 0) return cur.slice(0, i + 1);           // já está no caminho: sobe até ela
+  const p = parentOf(h);
+  if (p === null) return [{ h }];
+  if (p === DYN) {
+    let c = cur.length ? cur : [{ h: '#inicio' }];
+    while (c.length > 1 && !c[c.length - 1].b && kindOf(c[c.length - 1].h) === kindOf(h)) c = c.slice(0, -1);
+    return [...c, { h }];
+  }
+  return [...chainFor(p, cur), { h }];
+}
+const entry = chain => ({ nav: 1, chain });
+function pushChain(tgt, k) {
+  for (let i = k; i < tgt.length; i++) { anchors.delete(tgt[i].h); history.pushState(entry(tgt.slice(0, i + 1)), '', tgt[i].h); }
+}
+let pendingNav = null, pendingT;
+function nav(h) {
+  h = normHash(h);
+  const cur = curChain(), tgt = chainFor(h, cur);
+  saveScroll(cur);
+  let k = 0; while (k < cur.length && k < tgt.length && sameEntry(cur[k], tgt[k])) k++;
+  const back = cur.length - k;
+  if (!back) {
+    if (k === tgt.length) anchors.delete(h);        // tocou na página em que já está: volta ao topo
+    pushChain(tgt, k); renderTop(); return;
+  }
+  pendingNav = { tgt, k };
+  history.go(-back);
+  clearTimeout(pendingT);
+  pendingT = setTimeout(() => {                    // se o navegador não voltou, troca a página atual
+    if (!pendingNav) return;
+    const p = pendingNav; pendingNav = null;
+    history.replaceState(entry(p.tgt), '', p.tgt[p.tgt.length - 1].h); renderTop();
+  }, 800);
+}
+const go = nav;
+function navReplace(h) {
+  h = normHash(h);
+  const tgt = chainFor(h, curChain().slice(0, -1));
+  anchors.delete(h);
+  history.replaceState(entry(tgt), '', h); renderTop();
+}
+function goUp() { if (curChain().length > 1) history.back(); else nav('#inicio'); }
+function initHistory() {
+  const ch = chainFor(normHash(location.hash), [{ h: '#inicio' }]);
+  history.replaceState(entry(ch.slice(0, 1)), '', ch[0].h);
+  pushChain(ch, 1);
+}
+let restoringBook = false;
+function renderTop() {
+  const ch = curChain(), top = ch[ch.length - 1];
+  show();
+  if (top.b && state.livros.some(x => x.isbn === top.b)) {
+    restoringBook = true;
+    try { openBook(top.b); } finally { restoringBook = false; }
+  }
+}
+window.addEventListener('popstate', () => {
+  if (pendingNav) { const p = pendingNav; pendingNav = null; clearTimeout(pendingT); pushChain(p.tgt, p.k); }
+  else if (!history.state?.nav) initHistory();
+  renderTop();
+});
+// Endereço digitado à mão (o que não passou pelo nav): encaixa na hierarquia.
+window.addEventListener('hashchange', () => {
+  if (history.state?.nav) return;
+  const h = normHash(location.hash);
+  history.replaceState(entry(chainFor(h, [{ h: '#inicio' }])), '', h); renderTop();
+});
+// Links internos (#...) navegam pela hierarquia.
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || e.defaultPrevented || a.getAttribute('href').length < 2) return;
+  e.preventDefault(); nav(a.getAttribute('href'));
+});
+// A janela do livro é um degrau do caminho: o voltar fecha a janela.
+function bookEntry(isbn) {
+  if (restoringBook) return;
+  const cur = curChain(), top = cur[cur.length - 1];
+  if ($('#dlg-book').open && top.b) {
+    if (top.b !== isbn) history.replaceState(entry([...cur.slice(0, -1), { h: top.h, b: isbn }]), '', top.h);
+    return;
+  }
+  saveScroll(cur);
+  history.pushState(entry([...cur, { h: top.h, b: isbn }]), '', top.h);
+}
+function closeBook() { if (curChain().at(-1)?.b) history.back(); else $('#dlg-book').close(); }
+// Depois de salvar a edição, volta para a lista de onde o livro foi aberto.
+function leaveEdit(isbn) {
+  const cur = curChain();
+  let i = cur.length - 2; while (i >= 0 && (cur[i].b || cur[i].h === '#editar')) i--;
+  if (i < 0) { nav('#catalogo'); return; }
+  renameAnchor(cur[i].h, 'data-isbn', isbn, true);
+  history.go(-(cur.length - 1 - i));
+}
+
+/* Posição na lista: ao sair de uma página guarda a rolagem e o registro tocado;
+   ao voltar, rola até esse registro (mesmo que a lista tenha mudado de ordem). */
+const anchors = new Map();
+let lastTap = null;
+const REC = '[data-isbn],[data-author],[data-pub]';
+for (const ev of ['click', 'keydown']) document.addEventListener(ev, e => { const r = e.target.closest?.(REC); if (r) lastTap = r; }, true);
+function recSel(el) {
+  for (const a of ['data-isbn', 'data-author', 'data-pub']) if (el.hasAttribute(a)) return `[${a}="${CSS.escape(el.getAttribute(a))}"]`;
+  return null;
+}
+function saveScroll(cur) {
+  const top = cur[cur.length - 1]; if (!top || top.b) return;
+  const view = document.querySelector('.view.active'); if (!view) return;
+  const el = lastTap && lastTap.isConnected && view.contains(lastTap) ? lastTap : null;
+  anchors.set(top.h, { y: scrollY, view: view.id, sel: el && recSel(el), top: el ? el.getBoundingClientRect().top : 0 });
+}
+function renameAnchor(h, attr, val, flash) {
+  const a = anchors.get(h); if (!a) return;
+  a.sel = `[${attr}="${CSS.escape(val)}"]`; a.flash = flash;
+}
+function restoreScroll(h) {
+  const a = anchors.get(normHash(h));
+  const place = () => {
+    let y = a ? a.y : 0;
+    const el = a?.sel && document.querySelector(`#${a.view} ${a.sel}`);
+    if (el && el.getClientRects().length) y = el.getBoundingClientRect().top + scrollY - Math.max(60, Math.min(a.top, innerHeight - 160));
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+    return el;
+  };
+  const el = place();
+  if (a) requestAnimationFrame(place);
+  if (el && a.flash) { a.flash = false; el.classList.remove('rec-flash'); void el.offsetWidth; el.classList.add('rec-flash'); }
+}
 
 /* ---------- Eventos ---------- */
-$('#btn-back').onclick = () => isAuthorRoute(route()) ? backToAuthors() : history.length > 1 ? history.back() : go('#inicio');
+$('#btn-back').onclick = goUp;
 $('#btn-menu').onclick = () => $('#dlg-menu').showModal();
 $('#dlg-menu').addEventListener('click', e => { if (e.target === $('#dlg-menu')) $('#dlg-menu').close(); });
 $('#btn-search').onclick = () => { go('#catalogo'); setTimeout(() => $('#search').focus(), 50); };
@@ -2216,7 +2345,7 @@ $('#f-boxrole').onchange = () => {
   if ($('#f-boxrole').value === 'box' && $('#f-isvol').checked) { $('#f-isvol').checked = false; $('#vol-fields').classList.add('hidden'); }
 };
 $('#box-banner').onclick = e => { if (e.target.closest('[data-boxstop]')) { pendingBox = null; showBoxBanner(); } };
-$('#btn-cancel').onclick = () => isEdit() ? go('#catalogo') : resetAdd();
+$('#btn-cancel').onclick = () => isEdit() ? goUp() : resetAdd();
 $('#search').oninput = render;
 const saveFilters = () => {
   const fs = filterState();
@@ -2235,7 +2364,9 @@ $('#btn-add-reader').onclick = () => addReaderRow().querySelector('input').focus
 $('#show-returned').onchange = render;
 $('#loan-list').onclick = e => { const id = e.target.closest('[data-return]')?.dataset.return; if (id) { e.stopPropagation(); returnLoan(id); } };
 $('#form-lend').onsubmit = lend;
-$('#btn-close').onclick = () => $('#dlg-book').close();
+$('#btn-close').onclick = closeBook;
+// Esc fecha a janela do livro pelo histórico, como o voltar.
+$('#dlg-book').addEventListener('cancel', e => { e.preventDefault(); closeBook(); });
 $('#btn-edit').onclick = () => {
   $('#dlg-book').close();
   $('#lookup-status').textContent = ''; fillForm(state.current); go('#editar');
@@ -2246,7 +2377,7 @@ $('#btn-delete').onclick = async () => {
   try {
     await api('deleteBook', { isbn: b.isbn });
     state.livros = state.livros.filter(x => x.isbn !== b.isbn);
-    persist(); render(); $('#dlg-book').close(); toast('Livro excluído');
+    persist(); render(); closeBook(); toast('Livro excluído');
   } catch (e) { toast('⚠️ ' + e.message); }
 };
 /* ---------- Tema claro/escuro ---------- */
@@ -2281,7 +2412,8 @@ $('#dlg-config').addEventListener('close', () => {
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-show();
+if (!history.state?.nav) initHistory();
+renderTop();
 showWho();
 loadAll();
 if (!cfg().url) setTimeout(openConfig, 300);
