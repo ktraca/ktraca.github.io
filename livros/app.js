@@ -673,7 +673,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v56 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v57 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1150,17 +1150,20 @@ const DONO_PADRAO = 'Marina';
 const publisherGroups = () => groups(b => b.editora && !/^n[ãa]o definid/i.test(String(b.editora).trim()) ? [String(b.editora).trim()] : []);
 const genreGroups = () => groups(b => b.genero ? [String(b.genero).trim()] : []);
 
+// Livros de box não se juntam com outros volumes: cada um vira um card.
+const wantList = list => { const solo = new Set(list.filter(inBox)); const c = new Set(collapseWorks(list.filter(b => !solo.has(b)))); return list.filter(b => solo.has(b) || c.has(b)); };
 function renderHome() {
   const L = state.livros;
   const reading = L.filter(readingByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
-  const want = L.filter(wantByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
+  // Quero ler: o box não entra; só os livros dele marcados como quero ler, cada um contando como um livro.
+  const want = L.filter(b => !isBox(b) && wantByMe(b)).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
   const read = L.filter(readByMe).sort((a, b) => (myReadDate(b) || '').localeCompare(myReadDate(a) || ''));
   document.querySelectorAll('.seg [data-shelf]').forEach(t => {
     const on = t.dataset.shelf === homeShelf; t.classList.toggle('active', on); t.setAttribute('aria-selected', on);
-    const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read), emprestimos: [...state.emprestimos.filter(l => !l.data_devolucao), ...state.pegos.filter(b => !pegoDevolvido(b))] }[t.dataset.shelf].length;
+    const sh = SHELVES[t.dataset.shelf], n = { lendo: collapseWorks(reading), quero: wantList(want), lidos: collapseWorks(read), emprestimos: [...state.emprestimos.filter(l => !l.data_devolucao), ...state.pegos.filter(b => !pegoDevolvido(b))] }[t.dataset.shelf].length;
     t.innerHTML = `<svg><use href="#${t.dataset.ic}"/></svg><span class="lbl">${sh}</span>`; t.title = `${sh}: ${n}`;
   });
-  const lists = { lendo: collapseWorks(reading), quero: collapseWorks(want), lidos: collapseWorks(read) };
+  const lists = { lendo: collapseWorks(reading), quero: wantList(want), lidos: collapseWorks(read) };
   const EMPTY = { lendo: 'Nenhum livro em leitura. Abra um livro e toque em "Lendo".',
     quero: 'Sua lista de leitura está vazia. Abra um livro e toque em "Quero ler".', lidos: 'Nenhum livro marcado como lido ainda.' };
   document.querySelectorAll('#home-pager [data-page]').forEach(pg => {
@@ -1256,7 +1259,7 @@ function render() {
       (!fa || (fa === '__vazio' ? !splitAuthors(b.autores).length : splitAuthors(b.autores).includes(fa))) &&
       match(b.genero, fg) && match(b.localizacao, fl) && match(b.dono, fd) &&
       (!since || regDate(b) >= since) &&
-      (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'quero' && wantByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
+      (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'quero' && !isBox(b) && wantByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
               (st === 'emprestado' && openLoan(b.isbn)) || (st === 'disponivel' && !openLoan(b.isbn))))
     .sort((a, b) => {
       if (since) return regDate(b).localeCompare(regDate(a)) || pos.get(b) - pos.get(a);   // mais recentes primeiro
@@ -1273,7 +1276,7 @@ function render() {
   const nf = [fa, fg, fl, fd, st, fr].filter(Boolean).length;
   $('#filter-count').textContent = nf; $('#filter-count').classList.toggle('hidden', !nf);
   // Sem texto na busca, o box aparece como um card só; buscando, os livros do box aparecem um a um.
-  const shown = collapseWorks(list, !q);
+  const shown = st === 'quero' ? wantList(list) : collapseWorks(list, !q);
   $('#list-count').textContent = `${shown.length} de ${collapseWorks(L, !q).length} livros`;
   const grp = $('#f-group').value;
   if (grp) {
