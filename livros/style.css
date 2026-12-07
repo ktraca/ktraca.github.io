@@ -73,7 +73,7 @@ main { padding: 4px 18px 24px; max-width: 760px; margin: 0 auto; }
 .bk { position: relative; background: var(--card); border-radius: 0 0 12px 12px; padding: 0 0 12px; overflow: hidden; box-shadow: var(--shadow);
       cursor: pointer; display: flex; flex-direction: column; }
 .bk .cv { aspect-ratio: 2/3; border-radius: 0; overflow: hidden; background: var(--accent-2); margin-bottom: 9px; }
-.bk .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bk .cv img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .bk > :not(.cv):not(.marks) { margin-left: 10px; margin-right: 10px; }
 .ph-cover { width: 100%; height: 100%; display: flex; align-items: flex-end; padding: 10px; color: #f8f1e2;
             font: 600 .95rem/1.15 var(--display); }
@@ -173,7 +173,7 @@ ul { list-style: none; padding: 0; margin: 0; }
 #loan-list { margin-top: 10px; }
 .loans li { display: flex; gap: 12px; padding: 12px; background: var(--card); border-radius: 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
 .loans .cv { width: 52px; flex: none; aspect-ratio: 2/3; border-radius: 4px; overflow: hidden; background: var(--accent-2); }
-.loans .cv img { width: 100%; height: 100%; object-fit: cover; }
+.loans .cv img { width: 100%; height: 100%; object-fit: contain; }
 .loans .ph-cover { font-size: .6rem; padding: 4px; }
 
 /* Adicionar */
@@ -205,7 +205,7 @@ ul { list-style: none; padding: 0; margin: 0; }
 .title-results .tr { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 10px; border: 0; border-radius: 12px;
   background: var(--card); box-shadow: var(--shadow); color: var(--ink); font: inherit; cursor: pointer; }
 .title-results .tr .cv { width: 46px; aspect-ratio: 2/3; flex: none; border-radius: 3px; overflow: hidden; background: var(--accent-2); }
-.title-results .tr .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.title-results .tr .cv img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .title-results .tr b { display: block; font-size: .95rem; line-height: 1.2; }
 .title-results .tr span > span { display: block; font-size: .82rem; }
 .title-results .tr small { display: block; font-size: .74rem; color: var(--muted); }
@@ -218,10 +218,10 @@ ul { list-style: none; padding: 0; margin: 0; }
 #lookup-status { min-height: 1.4em; }
 .book-head { display: flex; gap: 12px; }
 .cover-box { width: 110px; display: flex; flex-direction: column; gap: 6px; }
-.cover-box img, #dlg-book img.cover { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; background: var(--accent-2); }
+.cover-box img, #dlg-book img.cover { width: 100%; aspect-ratio: 2/3; object-fit: contain; border-radius: 6px; background: var(--accent-2); }
 #cover-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 #cover-options p { width: 100%; margin: 0; }
-#cover-options img { width: 64px; aspect-ratio: 2/3; object-fit: cover; border-radius: 4px; border: 2px solid transparent; cursor: pointer; }
+#cover-options img { width: 64px; aspect-ratio: 2/3; object-fit: contain; border-radius: 4px; border: 2px solid transparent; cursor: pointer; }
 #cover-options img.sel { border-color: var(--ink); }
 fieldset.readers { border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; padding: 6px 10px 10px; }
 fieldset.readers legend { color: var(--muted); font-size: .85rem; padding: 0 4px; }
@@ -245,7 +245,7 @@ dialog::backdrop { background: rgba(30, 22, 10, .45); }
 .flip.flipped .flip-in { transform: rotateY(180deg); }
 .face { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden;
         box-shadow: 0 10px 28px rgba(40, 28, 10, .28); background: var(--accent-2); }
-.face.front img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.face.front img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .face.front .ph-cover { font-size: 1.6rem; padding: 22px; }
 .face.back { transform: rotateY(180deg); background: var(--card); padding: 18px 18px 40px; overflow-y: auto; text-align: left; font-size: .95rem; line-height: 1.5; color: var(--ink); }
 .face.back h4 { font: 600 1.1rem var(--display); margin: 0 0 8px; }
@@ -338,7 +338,7 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(
 #form-book .w4 { width: 4.6em; flex: none; }
 #form-book .fs { margin: 14px 0 2px; padding-top: 10px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #888); font-weight: 600; }
 .cover-edit { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.cover-edit img { width: 150px; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; background: var(--accent-2); }
+.cover-edit img { width: 150px; aspect-ratio: 2/3; object-fit: contain; border-radius: 6px; background: var(--accent-2); }
 .cover-acts { display: flex; gap: 14px; }
 #form-book .cover-acts .round { margin: 0; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border-radius: 50%; cursor: pointer; border: 1px solid var(--line, rgba(127,127,127,.3)); background: var(--card, transparent); color: inherit; }
 .cover-acts .round svg { width: 22px; height: 22px; }
@@ -440,7 +440,7 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .pc-row { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 18px; margin: 0 -18px; padding: 2px 18px 4px; scrollbar-width: none; }
 .pc-row::-webkit-scrollbar { display: none; }
 .pc-cv { flex: none; width: 72px; aspect-ratio: 2/3; border-radius: 4px; overflow: hidden; background: var(--accent-2); scroll-snap-align: start; box-shadow: 0 1px 3px rgba(40,30,15,.2); }
-.pc-cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pc-cv img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pc-cv .ph-cover { font-size: .62rem; padding: 5px; line-height: 1.1; }
 /* v51: lápis para editar a editora, no canto inferior direito (como no card de autor) */
 .pub-card { position: relative; padding-bottom: 18px; }
@@ -468,7 +468,7 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .box-count svg { width: 20px; height: 20px; }
 .bx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; margin: 4px 0 8px; }
 .bx-it { aspect-ratio: 2/3; padding: 0; border: 0; border-radius: 5px; overflow: hidden; background: none; box-shadow: var(--shadow); min-height: 0; cursor: pointer; }
-.bx-it img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bx-it img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .bx-it .ph-cover { height: 100%; font-size: .55rem; padding: 4px; }
 .bx-it.miss { box-shadow: none; border: 1px dashed var(--muted); opacity: .6; }
 .box-link { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 6px; border: 0; background: none; color: inherit;
@@ -487,3 +487,12 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .page .loan-h:first-of-type { margin-top: 4px; }
 #btn-add-pego { display: flex; width: fit-content; align-items: center; justify-content: center; gap: 6px; }
 #btn-add-pego svg { width: 18px; height: 18px; }
+
+/* v55: capa inteira, na proporção dela, sem bordas brancas (ver fitCover em app.js) */
+.bk .cv, .pc-cv, .bx-it, .face.front { display: flex; align-items: center; justify-content: center; }
+.cvf { position: relative; display: block; flex: none; width: 100%; height: 100%; overflow: hidden; }
+.cvf > img { position: absolute; left: 0; top: 0; max-width: none; }
+.cvf.fit > img { object-fit: fill !important; }
+.bk .cv .cvf.fit, .pc-cv .cvf.fit { box-shadow: 0 1px 4px rgba(40, 28, 10, .22); }
+.flip { width: min(100%, calc(56vh * var(--ar, .6667))); }
+.flip-in { aspect-ratio: var(--ar, 2/3); }
