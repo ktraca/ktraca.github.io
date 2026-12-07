@@ -498,3 +498,15 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .carousel, .pc-row { align-items: flex-end; }
 .flip { width: min(100%, calc(56vh * var(--ar, .6667))); }
 .flip-in { aspect-ratio: var(--ar, 2/3); }
+
+/* Tela de abertura: foto da estante com o ícone branco por cima */
+#splash { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
+          background: #2b2119 url(splash.webp) center / cover no-repeat; transition: opacity .5s ease; }
+#splash::before { content: ""; position: absolute; inset: 0;
+          background: radial-gradient(circle at 50% 50%, rgba(0,0,0,.45) 0, rgba(0,0,0,.25) 45%, rgba(0,0,0,.4) 100%); }
+#splash.out { opacity: 0; pointer-events: none; }
+#splash .splash-icon { position: relative; width: 46vmin; max-width: 240px; height: auto;
+          filter: drop-shadow(0 2px 10px rgba(0,0,0,.55)); }
+#splash .splash-ver { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom));
+          text-align: center; color: rgba(255,255,255,.8); font: 500 11px/1 var(--sans);
+          letter-spacing: .06em; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
