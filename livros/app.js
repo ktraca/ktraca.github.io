@@ -673,7 +673,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v57 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v58 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1259,7 +1259,8 @@ function render() {
       (!fa || (fa === '__vazio' ? !splitAuthors(b.autores).length : splitAuthors(b.autores).includes(fa))) &&
       match(b.genero, fg) && match(b.localizacao, fl) && match(b.dono, fd) &&
       (!since || regDate(b) >= since) &&
-      (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'quero' && !isBox(b) && wantByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
+      (!st || !isBox(b)) &&
+      (!st || (st === 'lido' && readByMe(b)) || (st === 'lendo' && readingByMe(b)) || (st === 'quero' && wantByMe(b)) || (st === 'naolido' && !readByMe(b)) ||
               (st === 'emprestado' && openLoan(b.isbn)) || (st === 'disponivel' && !openLoan(b.isbn))))
     .sort((a, b) => {
       if (since) return regDate(b).localeCompare(regDate(a)) || pos.get(b) - pos.get(a);   // mais recentes primeiro
@@ -1276,8 +1277,9 @@ function render() {
   const nf = [fa, fg, fl, fd, st, fr].filter(Boolean).length;
   $('#filter-count').textContent = nf; $('#filter-count').classList.toggle('hidden', !nf);
   // Sem texto na busca, o box aparece como um card só; buscando, os livros do box aparecem um a um.
-  const shown = st === 'quero' ? wantList(list) : collapseWorks(list, !q);
-  $('#list-count').textContent = `${shown.length} de ${collapseWorks(L, !q).length} livros`;
+  // Filtrando por status de leitura, o box não entra: só os livros dele com aquele status, cada um num card.
+  const shown = st ? wantList(list) : collapseWorks(list, !q);
+  $('#list-count').textContent = `${shown.length} de ${(st ? wantList(L.filter(b => !isBox(b))) : collapseWorks(L, !q)).length} livros`;
   const grp = $('#f-group').value;
   if (grp) {
     const groups = new Map();
