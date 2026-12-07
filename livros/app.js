@@ -673,7 +673,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v55 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v56 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1017,10 +1017,9 @@ function applyCoverFit(img, t) {
     box.style.width = box.style.height = '';
     return;
   }
-  const S = slot.clientWidth && slot.clientHeight ? slot.clientWidth / slot.clientHeight : 2 / 3;
-  if (Math.abs(ar - S) / S < 0.03) { box.style.width = box.style.height = ''; return; } // praticamente igual: ocupa tudo
-  if (ar < S) { box.style.height = '100%'; box.style.width = (100 * ar / S).toFixed(2) + '%'; }
-  else { box.style.width = '100%'; box.style.height = (100 * S / ar).toFixed(2) + '%'; }
+  // v56: o espaço da capa toma a forma da capa, ficando rente a ela (sem faixas em volta).
+  slot.style.aspectRatio = Math.min(1.4, Math.max(0.45, ar)).toFixed(4);
+  box.style.width = box.style.height = '';
 }
 function fitCover(img) {
   const url = img.getAttribute('src') || '';
