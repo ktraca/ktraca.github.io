@@ -673,7 +673,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v54 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v55 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -935,8 +935,104 @@ const initials = s => String(s || '?').split(/\s+/).filter(w => w && !SMALL.has(
 const TONES = ['#6b4f3a', '#4f5d4a', '#5a4a5e', '#7a5b3a', '#3f5560', '#6e4545', '#56523f'];
 const tone = s => TONES[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length];
 const coverHtml = b => b.capa
-  ? `<img src="${esc(b.capa)}" alt="" loading="lazy">`
+  ? `<span class="cvf"><img src="${esc(b.capa)}" alt="" loading="lazy"></span>`
   : `<div class="ph-cover" style="background:${tone(b.titulo)}">${esc(b.titulo)}</div>`;
+
+/* ---------- v55: capa inteira, na proporção dela, sem as bordas brancas ----------
+   A capa nunca é cortada: ela se ajusta dentro do espaço do cartão. Margens brancas
+   em volta da imagem (comuns em fotos de lojas e digitalizações) são detectadas
+   lendo os pixels num canvas e escondidas. O resultado fica guardado por endereço. */
+const TRIM_KEY = 'livros.capaRecorte.v1';
+let trimCache = {};
+try { trimCache = JSON.parse(localStorage.getItem(TRIM_KEY) || '{}') || {}; } catch { trimCache = {}; }
+const trimPending = new Map();
+let trimSaveT = 0;
+function saveTrimSoon() {
+  clearTimeout(trimSaveT);
+  trimSaveT = setTimeout(() => {
+    const ks = Object.keys(trimCache); // não deixa crescer sem limite
+    if (ks.length > 3000) ks.slice(0, ks.length - 3000).forEach(k => delete trimCache[k]);
+    try { localStorage.setItem(TRIM_KEY, JSON.stringify(trimCache)); } catch {}
+  }, 800);
+}
+// Devolve [esq, topo, dir, base] em frações da imagem (0 = nada a tirar).
+function whiteBorders(im) {
+  const k = Math.min(1, 220 / Math.max(im.naturalWidth, im.naturalHeight));
+  const w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(im, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data; // dá erro se o site da imagem não permitir a leitura
+  const white = (x, y) => { const i = (y * w + x) * 4; return d[i + 3] < 20 || (d[i] > 232 && d[i + 1] > 232 && d[i + 2] > 232); };
+  const row = (y, x0, x1) => { let n = 0; for (let x = x0; x < x1; x++) n += white(x, y); return n >= (x1 - x0) * 0.97; };
+  const col = (x, y0, y1) => { let n = 0; for (let y = y0; y < y1; y++) n += white(x, y); return n >= (y1 - y0) * 0.97; };
+  const capH = Math.floor(h * 0.25), capW = Math.floor(w * 0.25);
+  let t = 0, b = 0, l = 0, r = 0;
+  while (t < capH && row(t, 0, w)) t++;
+  while (b < capH && row(h - 1 - b, 0, w)) b++;
+  while (l < capW && col(l, t, h - b)) l++;
+  while (r < capW && col(w - 1 - r, t, h - b)) r++;
+  // Chegou no limite: é uma capa clara, não uma borda. Não mexe.
+  if (t >= capH || b >= capH || l >= capW || r >= capW) return [0, 0, 0, 0];
+  // Tira 1 pixel a mais onde havia borda, para sumir com a franja clara.
+  const f = (n, s) => n >= Math.max(2, s * 0.012) ? Math.min(n + 1, s * 0.25) / s : 0;
+  const out = [f(l, w), f(t, h), f(r, w), f(b, h)];
+  if ((1 - out[0] - out[2]) * (1 - out[1] - out[3]) < 0.6) return [0, 0, 0, 0];
+  return out.map(v => Math.round(v * 1000) / 1000);
+}
+function readBorders(src) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer';
+    im.onload = () => { try { res(whiteBorders(im)); } catch (e) { rej(e); } };
+    im.onerror = rej; im.src = src;
+  });
+}
+function coverTrim(url) {
+  if (trimPending.has(url)) return trimPending.get(url);
+  const local = /^(data|blob):/.test(url);
+  const p = (async () => {
+    // Primeiro direto; se o site não deixar ler os pixels, por um serviço público de imagens.
+    const tries = local ? [url] : [url, 'https://wsrv.nl/?w=300&url=' + encodeURIComponent(url)];
+    for (const u of tries) {
+      try { const t = await readBorders(u); if (!local) { trimCache[url] = t.some(Boolean) ? t : 0; saveTrimSoon(); } return t; }
+      catch { /* tenta o próximo */ }
+    }
+    return null;
+  })();
+  trimPending.set(url, p);
+  return p;
+}
+function applyCoverFit(img, t) {
+  const box = img.parentElement, slot = box && box.parentElement;
+  if (!slot || !img.naturalWidth || !img.naturalHeight) return;
+  const [l, tp, r, b] = Array.isArray(t) ? t : [0, 0, 0, 0];
+  const iw = 1 - l - r, ih = 1 - tp - b;
+  const ar = (img.naturalWidth * iw) / (img.naturalHeight * ih); // largura/altura da capa sem bordas
+  Object.assign(img.style, { width: 100 / iw + '%', height: 100 / ih + '%', left: -100 * l / iw + '%', top: -100 * tp / ih + '%' });
+  box.classList.add('fit');
+  const flip = slot.closest('.flip');
+  if (flip && slot.classList.contains('face')) { // capa grande: o livro inteiro toma a forma da capa
+    flip.style.setProperty('--ar', Math.min(1.4, Math.max(0.45, ar)).toFixed(4));
+    box.style.width = box.style.height = '';
+    return;
+  }
+  const S = slot.clientWidth && slot.clientHeight ? slot.clientWidth / slot.clientHeight : 2 / 3;
+  if (Math.abs(ar - S) / S < 0.03) { box.style.width = box.style.height = ''; return; } // praticamente igual: ocupa tudo
+  if (ar < S) { box.style.height = '100%'; box.style.width = (100 * ar / S).toFixed(2) + '%'; }
+  else { box.style.width = '100%'; box.style.height = (100 * S / ar).toFixed(2) + '%'; }
+}
+function fitCover(img) {
+  const url = img.getAttribute('src') || '';
+  if (!url) return;
+  const known = trimCache[url];
+  applyCoverFit(img, known);
+  if (known === undefined) coverTrim(url).then(t => { if (t && img.isConnected && img.getAttribute('src') === url) applyCoverFit(img, t); });
+}
+document.addEventListener('load', e => {
+  const img = e.target;
+  if (img && img.tagName === 'IMG' && img.parentElement && img.parentElement.classList.contains('cvf')) fitCover(img);
+}, true);
 
 /* ---------- Obras em volumes ---------- */
 const isVol = b => !!(b && String(b.obra || '').trim());
