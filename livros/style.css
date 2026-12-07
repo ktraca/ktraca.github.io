@@ -493,6 +493,8 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 .cvf { position: relative; display: block; flex: none; width: 100%; height: 100%; overflow: hidden; }
 .cvf > img { position: absolute; left: 0; top: 0; max-width: none; }
 .cvf.fit > img { object-fit: fill !important; }
-.bk .cv .cvf.fit, .pc-cv .cvf.fit { box-shadow: 0 1px 4px rgba(40, 28, 10, .22); }
+/* v56: cartões rentes à capa; numa mesma linha, alinhados pela base (como livros na estante) */
+.grid, .grid3, .bx-grid { align-items: end; }
+.carousel, .pc-row { align-items: flex-end; }
 .flip { width: min(100%, calc(56vh * var(--ar, .6667))); }
 .flip-in { aspect-ratio: var(--ar, 2/3); }
