@@ -41,6 +41,20 @@ O que você editar fica na aba Imagens da planilha (tipos `autor-bio` e `autor-g
 2. Abra o menu ☰ › Configurações e cole a URL do App da Web e a chave (TOKEN).
 3. Para instalar, use "Adicionar à tela inicial" no menu do navegador.
 
+## Entrar com email e senha (v63)
+
+Além da chave, o Alfredo e a Marina podem entrar com email e senha:
+1. Atualize o script da planilha com o `apps-script/Code.gs` novo (Implantar > Gerenciar implantações > Editar > Nova versão).
+   Mantenha as suas chaves em `TOKEN` e `USUARIOS` como estão.
+2. No app, já entrando com a **chave pessoal**, abra ⚙️ Configurações › **Criar senha para entrar com email**,
+   informe o seu email e uma senha (mínimo 8 caracteres). Cada pessoa cria a sua.
+3. Em outro aparelho, abra ⚙️ e entre com email e senha.
+
+Só quem tem uma chave pessoal (lista `USUARIOS` do script) consegue criar senha, e cada pessoa tem um email só.
+As senhas não ficam no código nem na planilha: o script guarda apenas um "hash" (embaralhado, sem volta)
+nas Propriedades do script. Depois de 5 senhas erradas seguidas, o email fica bloqueado por 15 minutos.
+Trocar a senha desconecta os outros aparelhos. "Sair deste aparelho" encerra só aquele.
+
 ## Livros antigos, sem ISBN
 
 Na tela Adicionar, abra "Livro antigo, sem ISBN?" e busque pelo título, autor, editora e/ou CDD.

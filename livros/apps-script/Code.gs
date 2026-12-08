@@ -12,6 +12,11 @@ const USUARIOS = {
   'TROQUE-PELA-CHAVE-DO-ALFREDO': 'Alfredo',
   'TROQUE-PELA-CHAVE-DA-MARINA': 'Marina'
 };
+// Login com email e senha (alternativa à chave). Nenhuma senha fica neste código:
+// cada pessoa cria a sua no app (Configurações › Minha senha), entrando antes com a chave pessoal dela.
+// Só quem tem uma chave pessoal (USUARIOS acima) consegue criar senha. A senha é guardada
+// apenas como "hash" (embaralhada, sem volta) nas Propriedades do script.
+const MAX_TENTATIVAS = 5;   // erros de senha seguidos; depois o email fica bloqueado por 15 minutos
 const PASTA_CAPAS = 'Capas do catálogo de livros';
 // Opcional: chave da API do Google Books (https://console.cloud.google.com > Credenciais).
 const GOOGLE_BOOKS_KEY = '';
@@ -43,10 +48,14 @@ function doPost(e) {
 
 function handle_(req) {
   try {
+    if (req.action === 'login') return json_({ ok: true, data: login_(req.email, req.senha) });
+    const sessao = sessao_(req.token);
     const pessoal = req.token && !/^TROQUE-/.test(req.token) && Object.prototype.hasOwnProperty.call(USUARIOS, req.token);
-    if (!pessoal && req.token !== TOKEN) throw new Error('Chave inválida');
-    const usuario = pessoal ? USUARIOS[req.token] : '';
+    if (!sessao && !pessoal && req.token !== TOKEN) throw new Error('Chave inválida');
+    const usuario = sessao ? sessao.nome : pessoal ? USUARIOS[req.token] : '';
     if (req.action === 'lookup') return json_({ ok: true, data: lookup_(String(req.isbn || '')) });
+    if (req.action === 'logout') { if (sessao) props_().deleteProperty(sessao.chave); return json_({ ok: true, data: true }); }
+    if (req.action === 'setPassword') return json_({ ok: true, data: definirSenha_(usuario, req.email, req.senha, sessao) });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
@@ -59,13 +68,83 @@ function handle_(req) {
   }
 }
 
+/* ---------- Login com email e senha ---------- */
+function props_() { return PropertiesService.getScriptProperties(); }
+function hex_(bytes) { return bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+function sha_(texto) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, texto, Utilities.Charset.UTF_8)); }
+function hashSenha_(senha, sal) {
+  let h = sha_(sal + ':' + senha);
+  for (let i = 0; i < 2000; i++) h = sha_(sal + h + senha);
+  return h;
+}
+function emailOk_(email) {
+  email = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Email inválido');
+  return email;
+}
+function aleatorio_() { return sha_(Utilities.getUuid() + Utilities.getUuid() + Date.now()); }
+// Conta de cada pessoa: email -> { nome, sal, hash }
+function contas_() {
+  const all = props_().getProperties(), out = {};
+  Object.keys(all).forEach(function (k) { if (k.indexOf('senha:') === 0) out[k.slice(6)] = JSON.parse(all[k]); });
+  return out;
+}
+function emailDe_(nome) {
+  const c = contas_();
+  return Object.keys(c).filter(function (e) { return c[e].nome === nome; })[0] || '';
+}
+function sessao_(token) {
+  if (!/^s\./.test(String(token || ''))) return null;
+  const chave = 'sessao:' + sha_(token), v = props_().getProperty(chave);
+  if (!v) throw new Error('Sessão encerrada. Entre de novo com email e senha.');
+  const s = JSON.parse(v); s.chave = chave;
+  return s;
+}
+function login_(email, senha) {
+  email = emailOk_(email);
+  const cache = CacheService.getScriptCache(), kF = 'falhas:' + email;
+  const falhas = Number(cache.get(kF) || 0), geral = Number(cache.get('falhas:*') || 0);
+  if (falhas >= MAX_TENTATIVAS || geral >= 30) throw new Error('Muitas tentativas erradas. Espere 15 minutos.');
+  const conta = contas_()[email];
+  if (!conta || hashSenha_(String(senha || ''), conta.sal) !== conta.hash) {
+    cache.put(kF, String(falhas + 1), 900); cache.put('falhas:*', String(geral + 1), 900);
+    throw new Error('Email ou senha incorretos');
+  }
+  cache.remove(kF);
+  const token = 's.' + aleatorio_();
+  props_().setProperty('sessao:' + sha_(token), JSON.stringify({ nome: conta.nome, email: email, criada: new Date().toISOString() }));
+  return { token: token, usuario: conta.nome, email: email };
+}
+// Cria ou troca a senha de quem está usando (precisa da chave pessoal ou de já ter entrado com a senha).
+function definirSenha_(usuario, email, senha, sessaoAtual) {
+  if (!usuario) throw new Error('Para criar senha, entre com a sua chave pessoal (a chave geral não serve).');
+  email = emailOk_(email);
+  senha = String(senha || '');
+  if (senha.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const p = props_(), all = p.getProperties(), c = contas_();
+    if (c[email] && c[email].nome !== usuario) throw new Error('Este email já é de outra pessoa');
+    // Uma conta por pessoa: troca de email apaga a antiga. Trocar a senha encerra as outras sessões dela.
+    Object.keys(c).forEach(function (e) { if (c[e].nome === usuario) p.deleteProperty('senha:' + e); });
+    Object.keys(all).forEach(function (k) {
+      if (k.indexOf('sessao:') === 0 && (!sessaoAtual || k !== sessaoAtual.chave) && JSON.parse(all[k]).nome === usuario) p.deleteProperty(k);
+    });
+    const sal = aleatorio_();
+    p.setProperty('senha:' + email, JSON.stringify({ nome: usuario, sal: sal, hash: hashSenha_(senha, sal) }));
+    if (sessaoAtual) p.setProperty(sessaoAtual.chave, JSON.stringify({ nome: usuario, email: email, criada: new Date().toISOString() }));
+  } finally { lock.releaseLock(); }
+  return { usuario: usuario, email: email };
+}
+
 function route_(req, usuario) {
   switch (req.action) {
     case 'list':
       return { livros: readAll_(ABA_LIVROS, COLS_LIVROS),
                emprestimos: readAll_(ABA_EMPRESTIMOS, COLS_EMPRESTIMOS),
                imagens: readAll_(ABA_IMAGENS, COLS_IMAGENS),
-               usuario: usuario };
+               usuario: usuario,
+               email: usuario ? emailDe_(usuario) : '' };
     case 'saveBook': return saveBook_(req.book);
     case 'deleteBook': return deleteRow_(ABA_LIVROS, COLS_LIVROS, 'isbn', req.isbn);
     case 'lend': if (usuario && req.loan) req.loan.por = usuario; return lend_(req.loan);

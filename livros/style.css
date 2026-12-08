@@ -510,3 +510,10 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 #splash .splash-ver { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom));
           text-align: center; color: rgba(255,255,255,.8); font: 500 11px/1 var(--sans);
           letter-spacing: .06em; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+
+/* Conta: entrar com email e senha */
+#dlg-config .acct { margin: 0 0 16px; }
+#dlg-config details.acct > summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+#dlg-config details.acct[open] > summary { margin-bottom: 6px; }
+#form-login .primary, #form-senha .primary, #btn-logout { width: 100%; margin-top: 4px; }
+#acct-on p { margin: 6px 0 10px; }
