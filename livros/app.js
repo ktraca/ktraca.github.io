@@ -19,7 +19,7 @@ function putBook(saved) {
   (isPego(saved) ? state.pegos : state.livros).push(saved);
 }
 // Endereço do App da Web (Apps Script). Não é segredo: sem chave ou senha a planilha não responde.
-const URL_PADRAO = '';
+const URL_PADRAO = 'https://script.google.com/macros/s/AKfycbwldr5Gac90KC39GXw0NU-Yka6u0TMzHoShFmHYCkbx9F5mYukzUadKpjaMaFNQ0hBz/exec';
 const cfg = () => { const c = JSON.parse(localStorage.getItem('livros.cfg') || '{}'); if (!c.url && URL_PADRAO) c.url = URL_PADRAO; return c; };
 const setCfg = o => localStorage.setItem('livros.cfg', JSON.stringify({ ...cfg(), ...o }));
 const ready = () => !!(cfg().url && cfg().token);
@@ -680,7 +680,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v63 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v64 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
