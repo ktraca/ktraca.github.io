@@ -673,7 +673,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v61 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v62 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -898,6 +898,13 @@ const openLoan = isbn => state.emprestimos.find(l => l.isbn === isbn && !l.data_
 const isLate = l => l.devolver_ate && !l.data_devolucao && l.devolver_ate < today();
 
 const splitAuthors = a => String(a || '').split(';').map(x => x.trim()).filter(Boolean);
+// Ordem padrão nas páginas de autor e de editora: por autor; sem autor vai para o fim; depois ano e título
+const byAuthor = (a, b) => {
+  const aa = String(a.autores || '').trim(), ab = String(b.autores || '').trim();
+  return (!aa - !ab) || aa.localeCompare(ab, 'pt-BR', { sensitivity: 'base' })
+    || String(a.ano || '9999').localeCompare(String(b.ano || '9999'))
+    || String(a.titulo || '').localeCompare(String(b.titulo || ''), 'pt-BR');
+};
 const filterState = () => JSON.parse(localStorage.getItem('livros.filtros') || '{}');
 /* Texto todo em CAIXA ALTA vira minúsculas com inicial maiúscula. */
 const LOWER_WORDS = new Set(['a', 'o', 'as', 'os', 'e', 'é', 'de', 'da', 'do', 'das', 'dos', 'em', 'na', 'no', 'nas', 'nos', 'um', 'uma', 'por', 'para', 'com', 'sem', 'ao', 'aos', 'à', 'às', 'pela', 'pelo', 'pelas', 'pelos', 'ou', 'que', 'se', 'sob', 'sobre', 'entre', 'the', 'of', 'and', 'in', 'on', 'to', 'for', 'y', 'del', 'la', 'le', 'van', 'von']);
@@ -1232,7 +1239,7 @@ function renderShelf() {
     $('#shelf-genres').innerHTML = genreChips(authorGenres(g.name, g.books));
     if (!bio) queueBio(g.name);
   }
-  const books = [...g.books].sort((a, b) => String(a.ano || '9999').localeCompare(String(b.ano || '9999')) || a.titulo.localeCompare(b.titulo, 'pt-BR'));
+  const books = [...g.books].sort(byAuthor);
   $('#shelf-list').innerHTML = collapseWorks(books).map(b => bookCard(b)).join('') || '<p class="empty">Nenhum livro.</p>';
   observePhotos();
 }
@@ -1789,7 +1796,7 @@ $('#author-cards').addEventListener('keydown', e => {
 
 /* ---------- Página de editoras (cards com logo e carrossel de capas) ---------- */
 function publisherCard(g) {
-  const books = collapseWorks([...g.books].sort((a, b) => String(a.titulo).localeCompare(String(b.titulo), 'pt-BR')));
+  const books = collapseWorks([...g.books].sort(byAuthor));
   const covers = books.map(b => {
     const first = isVol(b) ? (workVolumes(b).find(x => x.capa) || b) : b;
     return `<div class="pc-cv" title="${esc(isVol(b) ? b.obra : b.titulo)}">${coverHtml(first)}</div>`;
