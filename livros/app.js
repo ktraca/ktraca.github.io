@@ -18,7 +18,12 @@ function putBook(saved) {
   state.pegos = state.pegos.filter(b => b.isbn !== saved.isbn);
   (isPego(saved) ? state.pegos : state.livros).push(saved);
 }
-const cfg = () => JSON.parse(localStorage.getItem('livros.cfg') || '{}');
+// Endereço do App da Web (Apps Script). Não é segredo: sem chave ou senha a planilha não responde.
+const URL_PADRAO = '';
+const cfg = () => { const c = JSON.parse(localStorage.getItem('livros.cfg') || '{}'); if (!c.url && URL_PADRAO) c.url = URL_PADRAO; return c; };
+const setCfg = o => localStorage.setItem('livros.cfg', JSON.stringify({ ...cfg(), ...o }));
+const ready = () => !!(cfg().url && cfg().token);
+const isSession = () => /^s\./.test(cfg().token || '');
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); // data local
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = d => d ? d.split('-').reverse().join('/') : '';
@@ -52,13 +57,14 @@ function isbn10Ok(s) {
 /* ---------- Backend (Apps Script) ---------- */
 async function api(action, payload = {}) {
   const { url, token } = cfg();
-  if (!url) { openConfig(); throw new Error('Configure o endereço da planilha'); }
+  if (!url || !token) { openConfig(); throw new Error('Entre com seu email e senha (⚙️)'); }
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // evita preflight CORS
     body: JSON.stringify({ token, action, ...payload })
   });
   const json = await res.json();
+  if (!json.ok && /^Sessão encerrada/.test(json.error || '') && isSession()) { setCfg({ token: '' }); openConfig(); }
   if (!json.ok) throw new Error(json.error || 'Erro na planilha');
   return json.data;
 }
@@ -67,14 +73,15 @@ async function loadAll() {
   const cached = localStorage.getItem('livros.cache');
   if (cached) { Object.assign(state, JSON.parse(cached)); state.pegos = []; splitPegos(); }
   render();
-  if (!cfg().url) return;
+  if (!ready()) return;
   try {
     const data = await api('list');
     state.livros = data.livros; state.pegos = []; state.emprestimos = data.emprestimos;
     if (data.livros.length) serverHasPego = 'pego_por' in data.livros[0];
     splitPegos();
     if (data.livros.length) { serverHasObra = 'obra' in data.livros[0] && 'exemplares' in data.livros[0]; serverHasCdd = 'cdd' in data.livros[0]; serverHasBox = 'box' in data.livros[0]; }
-    if (data.usuario && data.usuario !== cfg().nome) localStorage.setItem('livros.cfg', JSON.stringify({ ...cfg(), nome: data.usuario }));
+    if (data.usuario && data.usuario !== cfg().nome) setCfg({ nome: data.usuario });
+    if ('email' in data) setCfg({ email: data.email || '' });
     serverUser = data.usuario || '';
     showWho();
     syncImages(data.imagens);
@@ -193,7 +200,7 @@ async function searchCovers() {
 
 let serverDiag = '';
 async function fromServer(isbn) {
-  if (!cfg().url) { serverDiag = 'script não configurado (⚙️)'; return []; }
+  if (!ready()) { serverDiag = 'script não configurado (⚙️)'; return []; }
   try {
     const r = await api('lookup', { isbn });
     const f = r.fontes || [];
@@ -673,7 +680,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v62 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v63 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -2269,9 +2276,59 @@ async function devolverPego(isbn) {
 /* ---------- Configuração ---------- */
 function openConfig() {
   const f = $('#form-config'); const c = cfg();
-  f.elements.url.value = c.url || ''; f.elements.token.value = c.token || ''; f.elements.nome.value = c.nome || 'Alfredo';
+  f.elements.url.value = c.url || ''; f.elements.token.value = isSession() ? '' : c.token || ''; f.elements.nome.value = c.nome || 'Alfredo';
+  const sess = isSession(), pessoal = !sess && ready() && serverUser !== '';
+  $('#acct-on').classList.toggle('hidden', !ready());
+  $('#form-login').classList.toggle('hidden', ready());
+  $('#login-url').classList.toggle('hidden', !!c.url);
+  $('#acct-nome').textContent = c.nome || ''; $('#acct-email').textContent = sess ? c.email || '' : 'pela chave do Apps Script';
+  // Criar ou trocar a senha: só para quem já entrou (com a senha ou com a chave pessoal)
+  $('#acct-senha').classList.toggle('hidden', !sess && !pessoal);
+  $('#acct-senha-tit').textContent = c.email ? 'Trocar minha senha' : 'Criar senha para entrar com email';
+  $('#acct-senha-info').textContent = c.email ? `Hoje você entra com ${c.email}. Ao trocar, os outros aparelhos precisam entrar de novo.`
+    : `Crie a senha de ${c.nome || 'você'}. Depois, em qualquer aparelho, dá para entrar só com este email e esta senha.`;
+  const fs = $('#form-senha'); fs.reset(); fs.elements.email.value = c.email || '';
+  $('#acct-senha').open = false;
+  $('#acct-chave').open = false;
+  $('#dlg-config').returnValue = ''; // senão um "Salvar" antigo regravaria a chave ao fechar
   $('#dlg-config').showModal();
 }
+$('#form-login').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, btn = f.querySelector('[type=submit]');
+  const url = (f.elements.url.value.trim() || cfg().url || '').trim();
+  if (!url) { toast('Cole o endereço do Apps Script (termina em /exec)'); f.elements.url.focus(); return; }
+  btn.disabled = true; btn.textContent = 'Entrando…';
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'login', email: f.elements.email.value.trim(), senha: f.elements.senha.value }) });
+    const json = await res.json().catch(() => ({ ok: false, error: 'O script da planilha não respondeu. Ele já foi atualizado?' }));
+    if (!json.ok) throw new Error(/Ação desconhecida|Chave inválida/.test(json.error) ? 'Atualize o script da planilha para usar email e senha.' : json.error);
+    setCfg({ url, token: json.data.token, nome: json.data.usuario, email: json.data.email });
+    f.reset(); $('#dlg-config').close();
+    toast(`Olá, ${json.data.usuario}! ✔️`);
+    showWho(); loadAll();
+  } catch (err) { toast('⚠️ ' + err.message, 5000); }
+  finally { btn.disabled = false; btn.textContent = 'Entrar'; }
+};
+$('#form-senha').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, btn = f.querySelector('[type=submit]');
+  if (f.elements.senha.value !== f.elements.senha2.value) { toast('As duas senhas estão diferentes'); return; }
+  btn.disabled = true;
+  try {
+    const r = await api('setPassword', { email: f.elements.email.value.trim(), senha: f.elements.senha.value });
+    setCfg({ email: r.email });
+    f.reset(); $('#dlg-config').close();
+    toast(`Senha salva ✔️ Agora dá para entrar com ${r.email}`, 5000);
+  } catch (err) { toast('⚠️ ' + (/Ação desconhecida/.test(err.message) ? 'Atualize o script da planilha para usar email e senha.' : err.message), 5000); }
+  finally { btn.disabled = false; }
+};
+$('#btn-logout').onclick = async () => {
+  try { await api('logout'); } catch { /* sai mesmo assim */ }
+  setCfg({ token: '', email: '' }); serverUser = null;
+  $('#dlg-config').close(); showWho(); openConfig();
+};
 
 
 /* ---------- Navegação ---------- */
@@ -2314,7 +2371,7 @@ function show() {
   if (r.view === 'pubEdit') openPubEdit(r.name);
   if (r.shelf) setShelf(r.shelf);
   if (r.view === 'home') syncPager(false);
-  if (r.view === 'add' && !r.edit && !editing && $('#form-book').classList.contains('hidden') && cfg().url) startScan();
+  if (r.view === 'add' && !r.edit && !editing && $('#form-book').classList.contains('hidden') && ready()) startScan();
   editing = false;
   restoreScroll(location.hash);
 }
@@ -2746,4 +2803,4 @@ if (!history.state?.nav) initHistory();
 renderTop();
 showWho();
 loadAll();
-if (!cfg().url) setTimeout(openConfig, 300);
+if (!ready()) setTimeout(openConfig, 300);
