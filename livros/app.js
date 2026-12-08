@@ -673,7 +673,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v60 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v61 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -2504,7 +2504,7 @@ function markSelection() {
   document.querySelectorAll('#book-list .bk').forEach(c => c.classList.toggle('sel', selected.has(c.dataset.isbn)));
   const n = [...selected].reduce((t, i) => t + booksOf(i).length, 0);
   $('#sel-count').textContent = n === 1 ? '1 livro selecionado' : `${n} livros selecionados`;
-  $('#sel-edit').disabled = !n;
+  $('#sel-edit').disabled = !n; $('#sel-read').disabled = !n;
 }
 function setSelecting(on) {
   selecting = on; selected.clear();
@@ -2533,18 +2533,57 @@ $('#dlg-batch').addEventListener('close', async () => {
   for (const el of f.elements) if (el.name && el.value.trim()) changes[el.name] = fixCaps(el.name, el.value.trim());
   if (!Object.keys(changes).length) { toast('Nada para alterar'); return; }
   const books = [...selected].flatMap(booksOf).filter(b => Object.entries(changes).some(([k, v]) => (b[k] || '') !== v));
+  const { ok, fail } = await saveMany(books, b => ({ ...b, ...changes }));
+  persist(); setSelecting(false); render();
+  toast(fail ? `⚠️ ${ok} salvos, ${fail} com erro. Tente de novo.` : `${ok} ${ok === 1 ? 'livro atualizado' : 'livros atualizados'} ✔️`, 4000);
+});
+// Salva os livros um a um na planilha, mostrando o andamento.
+async function saveMany(books, change) {
   let ok = 0, fail = 0;
   for (const b of books) {
     toast(`Salvando ${ok + fail + 1} de ${books.length}…`, 60000);
     try {
-      const saved = await api('saveBook', { book: { ...b, ...changes } });
+      const saved = await api('saveBook', { book: change(b) });
       const i = state.livros.findIndex(x => x.isbn === saved.isbn);
       if (i >= 0) state.livros[i] = { ...state.livros[i], ...saved };
       ok++;
     } catch (e) { fail++; }
   }
+  return { ok, fail };
+}
+/* Já li em lote. Um box selecionado vale pelos livros dentro dele (o box em si não conta,
+   como em Já li / Quero ler); só um box ainda sem livros cadastrados é marcado ele mesmo. */
+const readTargets = () => [...new Set([...selected].flatMap(i => {
+  const b = state.livros.find(x => x.isbn === i);
+  if (b && isBox(b)) { const its = boxItems(b); return its.length ? its : [b]; }
+  return booksOf(i);
+}))];
+$('#sel-read').onclick = () => {
+  const books = readTargets();
+  if (!books.length) return;
+  const done = books.filter(readByMe).length, rest = books.length - done;
+  const nL = n => `${n} ${n === 1 ? 'livro' : 'livros'}`;
+  $('#read-info').textContent = `${nL(books.length)}` + (done ? ` · ${done === books.length ? (done === 1 ? 'já estava' : 'todos já estavam') : done + ' já ' + (done === 1 ? 'estava' : 'estavam')} como lido${done === 1 ? '' : 's'}` : '');
+  $('#read-date').value = today();
+  $('#read-save').textContent = rest ? `Marcar ${rest} como lido${rest === 1 ? '' : 's'}` : 'Nada a marcar';
+  $('#read-save').disabled = !rest;
+  $('#read-undo').classList.toggle('hidden', !done);
+  $('#dlg-read').showModal();
+};
+$('#dlg-read').addEventListener('close', async () => {
+  const how = $('#dlg-read').returnValue;
+  if (how !== 'read' && how !== 'unread') return;
+  const data = $('#read-date').value, me = myName();
+  const books = readTargets().filter(b => how === 'read' ? !readByMe(b) : readByMe(b));
+  if (!books.length) return;
+  const { ok, fail } = await saveMany(books, b => {
+    const readers = parseReaders(b.leituras).filter(r => norm(r.nome) !== norm(me));
+    if (how === 'read') readers.push({ nome: me, data, lendo: false, quero: false });
+    return { ...b, leituras: formatReaders(readers) };
+  });
   persist(); setSelecting(false); render();
-  toast(fail ? `⚠️ ${ok} salvos, ${fail} com erro. Tente de novo.` : `${ok} ${ok === 1 ? 'livro atualizado' : 'livros atualizados'} ✔️`, 4000);
+  const nL = n => `${n} ${n === 1 ? 'livro' : 'livros'}`;
+  toast(fail ? `⚠️ ${ok} salvos, ${fail} com erro. Tente de novo.` : how === 'read' ? `${nL(ok)} em Já li ✔️` : `${nL(ok)} fora de Já li ✔️`, 4000);
 });
 ['#home-pager', '#book-list', '#shelf-list'].forEach(id => {
   $(id).addEventListener('click', openCard);
