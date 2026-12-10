@@ -517,3 +517,7 @@ a.sec-head.sec-link { text-decoration: none; color: inherit; }
 #dlg-config details.acct[open] > summary { margin-bottom: 6px; }
 #form-login .primary, #form-senha .primary, #btn-logout { width: 100%; margin-top: 4px; }
 #acct-on p { margin: 6px 0 10px; }
+
+/* Carrossel de capas no card de autor (no lugar dos gêneros) */
+.ac-front .pc-row { align-self: stretch; }
+.genre-card .ac-head { padding-right: 0; }
