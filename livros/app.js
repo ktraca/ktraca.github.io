@@ -680,7 +680,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v64 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v65 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -1336,6 +1336,7 @@ function render() {
   renderShelf();
   renderAuthors();
   renderPublishers();
+  renderGenres();
   if (route().view === 'authorEdit' && aeName) aePicHtml();
   if (route().view === 'pubEdit' && peName) pePicHtml();
 }
@@ -1654,7 +1655,7 @@ async function chooseImg(url) {
   await setCustomImg(kind, name, url);
 }
 
-/* ---------- Página de autores (cards com foto, biografia e gêneros) ---------- */
+/* ---------- Página de autores (cards com foto, carrossel de capas e biografia) ---------- */
 // Biografia e gêneros editados ficam na aba Imagens da planilha (tipo autor-bio / autor-generos),
 // então valem em todos os aparelhos sem precisar trocar o script.
 const BIO_KEY = 'livros.bios';
@@ -1748,7 +1749,7 @@ function authorCard(g) {
           <div class="ac-title"><h3>${esc(g.name)}</h3>
             <a class="count-link" href="#autor/${encodeURIComponent(g.name)}">${countTxt(g.books.length)}</a></div>
         </div>
-        <div class="genres"><span class="lbl">Gêneros</span><div class="chips">${genreChips(authorGenres(g.name, g.books))}</div></div>
+        ${coversRow(g)}
         <span class="ac-hint">Toque para ver a bio ↻</span>
       </div>
       <div class="ac-face ac-back" aria-hidden="true">${edit}
@@ -1802,18 +1803,21 @@ $('#author-cards').addEventListener('keydown', e => {
 });
 
 /* ---------- Página de editoras (cards com logo e carrossel de capas) ---------- */
-function publisherCard(g) {
+// Carrossel com as capas dos livros do grupo (usado nos cards de autores, editoras e gêneros).
+function coversRow(g) {
   const books = collapseWorks([...g.books].sort(byAuthor));
-  const covers = books.map(b => {
+  return `<div class="pc-row">${books.map(b => {
     const first = isVol(b) ? (workVolumes(b).find(x => x.capa) || b) : b;
     return `<div class="pc-cv" title="${esc(isVol(b) ? b.obra : b.titulo)}">${coverHtml(first)}</div>`;
-  }).join('');
+  }).join('')}</div>`;
+}
+function publisherCard(g) {
   return `<article class="pub-card" data-pub="${esc(g.name)}" tabindex="0" role="link" aria-label="${esc(g.name)}, ${countTxt(g.books.length)}">
     <div class="ac-head">
       <div ${circleAttrs('editora', g.name)}>${circleInner('editora', g)}</div>
       <div class="ac-title"><h3>${esc(g.name)}</h3><span class="count-link">${countTxt(g.books.length)}</span></div>
     </div>
-    <div class="pc-row">${covers}</div>
+    ${coversRow(g)}
     <span class="ac-hint">Toque para ver os livros</span>
     <button type="button" class="ac-edit" data-edit aria-label="Editar ${esc(g.name)}"><svg><use href="#i-edit"/></svg></button>
   </article>`;
@@ -1839,6 +1843,34 @@ $('#pub-cards').addEventListener('click', e => {
   openPub(c);
 });
 $('#pub-cards').addEventListener('keydown', e => { const c = e.target.closest('[data-pub]'); if (c && e.target === c && e.key === 'Enter') openPub(c); });
+
+/* ---------- Página de gêneros (cards com carrossel de capas) ---------- */
+function genreCard(g) {
+  return `<article class="pub-card genre-card" data-genre="${esc(g.name)}" tabindex="0" role="link" aria-label="${esc(g.name)}, ${countTxt(g.books.length)}">
+    <div class="ac-head">
+      <div ${circleAttrs('genero', g.name)}>${circleInner('genero', g)}</div>
+      <div class="ac-title"><h3>${esc(g.name)}</h3><span class="count-link">${countTxt(g.books.length)}</span></div>
+    </div>
+    ${coversRow(g)}
+    <span class="ac-hint">Toque para ver os livros</span>
+  </article>`;
+}
+function renderGenres() {
+  if (route().view !== 'genres') return;
+  const q = norm($('#genre-q').value), sort = $('#genre-sort').value;
+  let G = genreGroups();
+  if (sort === 'nome') G = [...G].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const shown = q ? G.filter(g => norm(g.name).includes(q)) : G;
+  $('#genres-count').textContent = G.length ? (q ? `${shown.length} de ${G.length} gêneros` : `${G.length} ${G.length === 1 ? 'gênero' : 'gêneros'}`) : '';
+  $('#genre-cards').innerHTML = shown.length ? shown.map(genreCard).join('')
+    : `<p class="empty">${G.length ? 'Nenhum gênero com esse nome.' : 'Preencha o gênero dos livros para vê-los aqui.'}</p>`;
+}
+$('#genre-q').addEventListener('input', renderGenres);
+$('#genre-sort').onchange = () => { localStorage.setItem('livros.generos.ordem', $('#genre-sort').value); renderGenres(); };
+$('#genre-sort').value = localStorage.getItem('livros.generos.ordem') || 'livros';
+const openGenre = c => go('#genero/' + encodeURIComponent(c.dataset.genre));
+$('#genre-cards').addEventListener('click', e => { const c = e.target.closest('[data-genre]'); if (c) openGenre(c); });
+$('#genre-cards').addEventListener('keydown', e => { const c = e.target.closest('[data-genre]'); if (c && e.target === c && e.key === 'Enter') openGenre(c); });
 
 /* Voltar das páginas de autor leva à lista de autores (a hierarquia está em Navegação). */
 const backToAuthors = () => nav('#autores');
@@ -2332,7 +2364,7 @@ $('#btn-logout').onclick = async () => {
 
 
 /* ---------- Navegação ---------- */
-const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar', authors: 'Autores', authorEdit: 'Editar autor', publishers: 'Editoras', pubEdit: 'Editar editora' };
+const TITLES = { home: 'Meus Livros', list: 'Catálogo', loans: 'Empréstimos', add: 'Adicionar', authors: 'Autores', authorEdit: 'Editar autor', publishers: 'Editoras', pubEdit: 'Editar editora', genres: 'Gêneros' };
 const isEdit = () => location.hash === '#editar';
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -2344,6 +2376,7 @@ function route() {
   if (pe) return { view: 'pubEdit', name: pe[1] };
   if (h === 'autores') return { view: 'authors' };
   if (h === 'editoras') return { view: 'publishers' };
+  if (h === 'generos') return { view: 'genres' };
   if (h === 'editar') return { view: 'add', edit: true };
   if (h === 'emprestimos') return { view: 'home', shelf: 'emprestimos' };
   return { view: { catalogo: 'list', adicionar: 'add' }[h] || 'home' };
@@ -2367,6 +2400,7 @@ function show() {
   if (r.view === 'shelf') renderShelf();
   if (r.view === 'authors') renderAuthors();
   if (r.view === 'publishers') renderPublishers();
+  if (r.view === 'genres') renderGenres();
   if (r.view === 'authorEdit') openAuthorEdit(r.name);
   if (r.view === 'pubEdit') openPubEdit(r.name);
   if (r.shelf) setShelf(r.shelf);
@@ -2395,7 +2429,8 @@ function parentOf(h) {
   const k = kindOf(h);
   if (k === '#autor' || k === '#autor-editar') return '#autores';
   if (k === '#editora' || k === '#editora-editar') return '#editoras';
-  if (k === '#genero' || h === '#editar') return DYN;   // filha da página de onde foi aberta
+  if (k === '#genero') return '#generos';
+  if (h === '#editar') return DYN;   // filha da página de onde foi aberta
   return '#inicio';
 }
 const sameEntry = (a, b) => a.h === b.h && (a.b || '') === (b.b || '');
