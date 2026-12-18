@@ -680,7 +680,7 @@ function cameraError(e) {
 
 async function startScan() {
   if (scanning()) return stopScan();
-  $('#ver').textContent = 'v65 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
+  $('#ver').textContent = 'v66 · ' + ('BarcodeDetector' in window ? 'nativo' : 'biblioteca');
   if (!navigator.mediaDevices?.getUserMedia) { scanStatus('Este navegador não dá acesso à câmera. Use "Foto do código".'); return; }
   scanButton(true);
   scanStatus('Abrindo a câmera…');
@@ -830,12 +830,15 @@ function resizeImage(file, max = 800) {
   });
 }
 let coverUpload = null;
-function uploadCover(file) {
+function uploadCover(file) { // Foto tirada agora: abre o recorte antes de enviar.
+  resizeImage(file, 1600).then(dataUrl => openCropper(dataUrl, true))
+    .catch(() => { $('#lookup-status').textContent = '⚠️ Não consegui abrir a foto.'; });
+}
+function sendCover(dataUrl) {
   coverUpload = (async () => {
     const f = $('#form-book'); const isbn = f.elements.isbn.value;
     const status = $('#lookup-status');
     try {
-      const dataUrl = await resizeImage(file);
       $('#cover-preview').src = dataUrl;
       status.textContent = 'Enviando a foto da capa para o seu Google Drive…';
       const { url } = await api('uploadCover', { isbn, dataUrl });
@@ -845,11 +848,109 @@ function uploadCover(file) {
       if (existing) {
         const saved = await api('saveBook', { book: { ...existing, capa: url } });
         Object.assign(existing, saved); persist(); render();
-        status.textContent = 'Foto da capa salva na planilha ✔️';
-      } else status.textContent = 'Foto da capa enviada ✔️ Agora toque em "Salvar na planilha".';
-    } catch (e) { status.textContent = '⚠️ Não consegui salvar a foto: ' + e.message; }
+        status.textContent = 'Capa salva na planilha ✔️';
+      } else status.textContent = 'Capa enviada ✔️ Agora toque em "Salvar na planilha".';
+    } catch (e) { status.textContent = '⚠️ Não consegui salvar a capa: ' + e.message; }
     finally { coverUpload = null; }
   })();
+}
+
+/* ---------- Recortar a capa ---------- */
+// Carrega a imagem de forma que o canvas possa exportá-la; se o site não deixar (CORS), passa por um proxy de imagens.
+function loadCropImage(src) {
+  const load = u => new Promise((res, rej) => {
+    const img = new Image();
+    if (!u.startsWith('data:')) img.crossOrigin = 'anonymous';
+    img.onload = () => res(img); img.onerror = rej; img.src = u;
+  });
+  if (src.startsWith('data:')) return load(src);
+  const proxy = 'https://images.weserv.nl/?url=' + encodeURIComponent(src.replace(/^https?:\/\//, ''));
+  return load(src).catch(() => load(proxy));
+}
+const crop = { img: null, rot: 0, fromPhoto: false, box: null, src: null, scale: 1 };
+async function openCropper(src, fromPhoto = false) {
+  Object.assign(crop, { img: null, rot: 0, fromPhoto, src });
+  const stage = $('#crop-stage');
+  stage.innerHTML = '<p class="muted">Carregando a imagem…</p>';
+  $('#crop-ok').disabled = true;
+  $('#dlg-crop').showModal();
+  try { crop.img = await loadCropImage(src); }
+  catch { if (crop.src === src) stage.innerHTML = '<p class="muted">Não consegui abrir esta imagem para recortar. Tente fotografar a capa ou escolher outra imagem.</p>'; return; }
+  if (crop.src !== src) return;
+  drawCropStage(true);
+}
+function cropSource() { // Canvas com a imagem já girada, em tamanho real (até 1600 px)
+  const { img, rot } = crop;
+  const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+  const c = document.createElement('canvas');
+  const side = rot % 180 !== 0;
+  c.width = side ? h : w; c.height = side ? w : h;
+  const g = c.getContext('2d');
+  g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180); g.drawImage(img, -w / 2, -h / 2, w, h);
+  return c;
+}
+function drawCropStage(reset) {
+  const stage = $('#crop-stage');
+  const src = crop.srcCanvas = cropSource();
+  const maxW = Math.min((stage.clientWidth || 500) - 32, 520), maxH = Math.max(260, Math.min(window.innerHeight * 0.58, 560));
+  const k = crop.scale = Math.min(maxW / src.width, maxH / src.height, 1.5);
+  const view = document.createElement('canvas');
+  view.width = Math.round(src.width * k); view.height = Math.round(src.height * k);
+  view.getContext('2d').drawImage(src, 0, 0, view.width, view.height);
+  stage.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.style.cssText = `position:relative;width:${view.width}px;height:${view.height}px`;
+  wrap.appendChild(view);
+  const box = document.createElement('div'); box.className = 'crop-box';
+  box.innerHTML = ['nw', 'ne', 'sw', 'se'].map(h => `<span class="crop-h" data-h="${h}"></span>`).join('');
+  wrap.appendChild(box); stage.appendChild(wrap);
+  crop.W = view.width; crop.H = view.height; crop.el = box;
+  if (reset || !crop.box) crop.box = { x: 0, y: 0, w: crop.W, h: crop.H };
+  placeCropBox(); $('#crop-ok').disabled = false;
+  box.onpointerdown = cropDrag;
+}
+function placeCropBox() {
+  const b = crop.box;
+  Object.assign(crop.el.style, { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' });
+}
+function cropDrag(ev) {
+  ev.preventDefault();
+  const h = ev.target.dataset?.h || 'move';
+  const start = { ...crop.box }, x0 = ev.clientX, y0 = ev.clientY, MIN = 30;
+  const el = crop.el; el.setPointerCapture(ev.pointerId);
+  const move = e => {
+    const dx = e.clientX - x0, dy = e.clientY - y0, b = { ...start };
+    if (h === 'move') {
+      b.x = Math.max(0, Math.min(crop.W - b.w, start.x + dx));
+      b.y = Math.max(0, Math.min(crop.H - b.h, start.y + dy));
+    } else {
+      let l = start.x, t = start.y, r = start.x + start.w, bt = start.y + start.h;
+      if (h.includes('w')) l = Math.max(0, Math.min(r - MIN, l + dx));
+      if (h.includes('e')) r = Math.min(crop.W, Math.max(l + MIN, r + dx));
+      if (h.includes('n')) t = Math.max(0, Math.min(bt - MIN, t + dy));
+      if (h.includes('s')) bt = Math.min(crop.H, Math.max(t + MIN, bt + dy));
+      Object.assign(b, { x: l, y: t, w: r - l, h: bt - t });
+    }
+    crop.box = b; placeCropBox();
+  };
+  const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+  el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+function cropResult() {
+  const src = crop.srcCanvas, k = crop.scale, b = crop.box;
+  const sx = Math.round(b.x / k), sy = Math.round(b.y / k);
+  const sw = Math.max(1, Math.min(src.width - sx, Math.round(b.w / k))), sh = Math.max(1, Math.min(src.height - sy, Math.round(b.h / k)));
+  const z = Math.min(1, 800 / Math.max(sw, sh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * z); c.height = Math.round(sh * z);
+  c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+function openCoverCrop() {
+  const capa = $('#form-book').elements.capa.value || $('#cover-preview').getAttribute('src') || '';
+  if (!capa || capa === PLACEHOLDER) { toast('Este livro ainda não tem capa. Fotografe ou procure uma primeiro.'); return; }
+  openCropper(capa);
 }
 
 /* ---------- Salvar / excluir ---------- */
@@ -2711,6 +2812,15 @@ $('#cam-idle').onclick = startScan;
 $('#btn-switch').onclick = switchCamera;
 $('#file-barcode').onchange = e => { if (e.target.files[0]) scanFile(e.target.files[0]); e.target.value = ''; };
 $('#file-cover').onchange = e => { if (e.target.files[0]) uploadCover(e.target.files[0]); e.target.value = ''; };
+$('#btn-crop-cover').onclick = openCoverCrop;
+$('#crop-rotate').onclick = () => { if (!crop.img) return; crop.rot = (crop.rot + 90) % 360; drawCropStage(true); };
+$('#crop-full').onclick = () => { if (!crop.img) return; crop.box = { x: 0, y: 0, w: crop.W, h: crop.H }; placeCropBox(); };
+$('#crop-ok').onclick = () => {
+  if (!crop.img) return;
+  let out; try { out = cropResult(); } catch { toast('⚠️ Este site não deixa recortar a imagem. Tente fotografar a capa.'); return; }
+  $('#dlg-crop').close(); sendCover(out);
+};
+$('#dlg-crop').addEventListener('close', () => { crop.src = null; });
 $('#btn-find-cover').onclick = () => openImgPicker('capa', $('#form-book').elements.titulo.value || 'Livro');
 $('#cover-options').onclick = e => {
   const u = e.target.dataset?.url; if (!u) return;

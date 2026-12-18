@@ -21,7 +21,7 @@
 <body>
   <div id="splash" aria-hidden="true">
     <svg class="splash-icon" viewBox="0 0 100 100"><path d="M50 30c-8-6-20-8-30-6v46c10-2 22 0 30 6 8-6 20-8 30-6V24c-10-2-22 0-30 6z" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><path d="M50 30v46" stroke="#fff" stroke-width="5"/></svg>
-    <span class="splash-ver">Meus Livros · v65</span>
+    <span class="splash-ver">Meus Livros · v66</span>
   </div>
   <script>(function () {
     var s = document.getElementById('splash'), t0 = Date.now(), done = false;
@@ -41,6 +41,8 @@
     <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M17 9v6"/></symbol>
     <symbol id="i-switch" viewBox="0 0 24 24"><path d="M19 8a7.5 7.5 0 0 0-13-1.5M5 4v3h3M5 16a7.5 7.5 0 0 0 13 1.5M19 20v-3h-3"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2.5V18h15.5M2.5 6H18v15.5"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 3.5v3.7h3.7"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 7V4.5h4V7M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
@@ -295,6 +297,7 @@
             <label class="round" aria-label="Fotografar capa" title="Fotografar capa"><svg><use href="#i-camera"/></svg>
               <input id="file-cover" type="file" accept="image/*" capture="environment" hidden>
             </label>
+            <button type="button" id="btn-crop-cover" class="round" aria-label="Recortar capa" title="Recortar capa"><svg><use href="#i-crop"/></svg></button>
             <button type="button" id="btn-find-cover" class="round" aria-label="Procurar capa na internet" title="Procurar capa na internet"><svg><use href="#i-search"/></svg></button>
           </div>
         </div>
@@ -398,7 +401,7 @@
       <button id="btn-theme"><svg><use id="theme-ic" href="#i-moon"/></svg><span id="theme-label">Tema escuro</span></button>
       <button id="btn-reload"><svg><use href="#i-switch"/></svg>Atualizar da planilha</button>
     </nav>
-    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v65</span></p>
+    <p class="muted small"><span id="who"></span><br>Meus Livros <span id="ver">v66</span></p>
   </dialog>
 
   <!-- Detalhe do livro -->
@@ -489,6 +492,20 @@
     <label class="small">Ou cole o endereço de uma imagem
       <div class="row"><input id="img-url" type="url" class="grow" placeholder="https://…"><button type="button" id="img-use">Usar</button></div></label>
     <button type="button" id="img-reset" class="link small hidden">Voltar à imagem automática</button>
+  </dialog>
+
+  <dialog id="dlg-crop" aria-label="Recortar capa">
+    <div class="dlg-top"><span class="muted small grow">Recortar capa</span>
+      <button type="button" class="ic" aria-label="Fechar" onclick="this.closest('dialog').close()"><svg><use href="#i-x"/></svg></button></div>
+    <p class="small muted">Arraste os cantos para escolher a parte da foto que fica. Arraste o meio para mover.</p>
+    <div id="crop-stage"><p class="muted">Carregando a imagem…</p></div>
+    <div class="row crop-acts">
+      <button type="button" id="crop-rotate" class="ic" aria-label="Girar" title="Girar"><svg><use href="#i-rotate"/></svg></button>
+      <button type="button" id="crop-full" class="link small">Foto inteira</button>
+      <span class="grow"></span>
+      <button type="button" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button type="button" id="crop-ok" class="primary">Usar recorte</button>
+    </div>
   </dialog>
 
   <dialog id="dlg-batch" aria-label="Editar em lote">
