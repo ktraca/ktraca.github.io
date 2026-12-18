@@ -340,6 +340,19 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(
 .cover-edit { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .cover-edit img { width: 150px; aspect-ratio: 2/3; object-fit: contain; border-radius: 6px; background: var(--accent-2); }
 .cover-acts { display: flex; gap: 14px; }
+#crop-stage { position: relative; margin: 8px auto; touch-action: none; user-select: none; -webkit-user-select: none; min-height: 120px; display: grid; place-items: center; }
+#crop-stage canvas { display: block; max-width: 100%; border-radius: 4px; }
+.crop-box { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); outline: 2px solid #fff; cursor: move; touch-action: none; }
+.crop-box::before, .crop-box::after { content: ''; position: absolute; inset: 33.3% 0; border-top: 1px solid rgba(255,255,255,.5); border-bottom: 1px solid rgba(255,255,255,.5); pointer-events: none; }
+.crop-box::after { inset: 0 33.3%; border: 0; border-left: 1px solid rgba(255,255,255,.5); border-right: 1px solid rgba(255,255,255,.5); }
+.crop-h { position: absolute; width: 30px; height: 30px; margin: -15px; touch-action: none; z-index: 1; }
+.crop-h::after { content: ''; position: absolute; inset: 8px; background: #fff; border-radius: 50%; box-shadow: 0 0 3px rgba(0,0,0,.6); }
+.crop-h[data-h=nw] { left: 0; top: 0; cursor: nwse-resize; } .crop-h[data-h=ne] { left: 100%; top: 0; cursor: nesw-resize; }
+.crop-h[data-h=sw] { left: 0; top: 100%; cursor: nesw-resize; } .crop-h[data-h=se] { left: 100%; top: 100%; cursor: nwse-resize; }
+#crop-stage { overflow: hidden; padding: 16px; border-radius: 8px; }
+.crop-acts { align-items: center; gap: 6px; flex-wrap: nowrap; }
+.crop-acts button { white-space: nowrap; margin: 0; padding-left: 14px; padding-right: 14px; }
+.crop-acts .link { padding: 4px; }
 #form-book .cover-acts .round { margin: 0; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border-radius: 50%; cursor: pointer; border: 1px solid var(--line, rgba(127,127,127,.3)); background: var(--card, transparent); color: inherit; }
 .cover-acts .round svg { width: 22px; height: 22px; }
 .hello { padding: 0; }
